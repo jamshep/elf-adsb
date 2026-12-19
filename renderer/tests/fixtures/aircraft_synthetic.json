@@ -1,0 +1,66 @@
+{
+  "now": 1793500000.0,
+  "messages": 1234567,
+  "aircraft": [
+    {
+      "hex": "a0f1bb",
+      "flight": "ASA1234 ",
+      "r": "N160AN",
+      "t": "A321",
+      "alt_baro": 12400,
+      "gs": 310.5,
+      "track": 348.2,
+      "lat": 47.6101,
+      "lon": -122.3421,
+      "category": "A3",
+      "seen": 0.4,
+      "seen_pos": 1.1,
+      "messages": 842,
+      "rssi": -11.8,
+      "dbFlags": 0
+    },
+    {
+      "hex": "a12345",
+      "flight": "N123AB  ",
+      "r": "N123AB",
+      "t": "C172",
+      "alt_baro": 2100,
+      "gs": 98.0,
+      "track": 92.0,
+      "lat": 47.6205,
+      "lon": -122.3302,
+      "category": "A1",
+      "seen": 1.2,
+      "seen_pos": 2.0,
+      "messages": 310,
+      "rssi": -19.4,
+      "dbFlags": 0
+    },
+    {
+      "hex": "ae1460",
+      "r": "04-4128",
+      "t": "C17",
+      "alt_baro": 8900,
+      "gs": 250.0,
+      "track": 170.0,
+      "category": "A5",
+      "seen": 6.5,
+      "messages": 57,
+      "rssi": -24.0,
+      "dbFlags": 1
+    },
+    {
+      "hex": "a54321",
+      "flight": "DAL567  ",
+      "alt_baro": "ground",
+      "gs": 12.0,
+      "lat": 47.449,
+      "lon": -122.309,
+      "seen": 3.0,
+      "seen_pos": 3.0,
+      "messages": 44,
+      "rssi": -28.1,
+      "dbFlags": 0
+    }
+  ]
+}

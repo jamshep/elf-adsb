@@ -1,0 +1,7 @@
+.venv
+.cache
+.pytest_cache
+preview
+tests
+**/__pycache__
+.DS_Store

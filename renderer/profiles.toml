@@ -1,0 +1,46 @@
+# Display profiles, selected with ?profile=<name> on /ticker.png.
+# Draft values: the display hardware and overhead zone are still open questions
+# in CLAUDE.md section 7. Settle them in Phases 3 and 5.
+
+[inkplate]
+width = 600
+height = 600
+color = "grayscale"
+gray_levels = 8  # Inkplate 4 TEMPERA: 3-bit grayscale
+rows = 3
+overhead_radius_km = 5
+overhead_ceiling_ft = 15000
+title = "OVER OUR HOUSE"
+
+[lcd]
+width = 320
+height = 240
+color = "rgb"
+rows = 3
+overhead_radius_km = 5
+overhead_ceiling_ft = 15000
+title = "OVER OUR HOUSE"
+
+# The CrowPanel Advance 7.0" (ESP32-S3, 800x480 IPS) on the wall, plugged in.
+# The dashboard layout is designed at this size.
+[lcd_7in]
+width = 800
+height = 480
+color = "rgb"
+layout = "dashboard"
+rows = 6
+overhead_radius_km = 5
+overhead_ceiling_ft = 10000
+title = "OVER OUR HOUSE"
+
+# A 1024x600 panel (the ESP32-P4 CrowPanel this was first planned for). Not in
+# use; kept because the dashboard scales to it.
+[lcd_wide]
+width = 1024
+height = 600
+color = "rgb"
+layout = "dashboard"
+rows = 6
+overhead_radius_km = 5
+overhead_ceiling_ft = 10000
+title = "OVER OUR HOUSE"

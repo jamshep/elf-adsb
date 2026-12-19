@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-label="Aircraft signals reach an antenna and USB receiver on a Raspberry Pi. ultrafeeder decodes them, feeds community aggregators, and piaware feeds FlightAware. The renderer reads aircraft.json every 5 seconds, looks up routes from adsb.im and adsbdb, and serves an image that the kids' display fetches every 10 seconds. A devbox pulls the Pi's history nightly and copies it to the NAS.">
+          <style>
+:root{--bg:#ffffff;--ink:#13202f;--mute:#566375;--blue:#1d5fa8;--mag:#b0186a}
+@media (prefers-color-scheme: dark){:root{--bg:#0e131b;--ink:#e4ebf3;--mute:#9aa8b8;--blue:#6ea9ef;--mag:#f074b0}}
+.bg{fill:var(--bg)}
+svg text{font-family:B612,Inter,'Segoe UI',Helvetica,Arial,sans-serif;fill:var(--ink)}
+.zn{stroke:none}
+.z1{fill:color-mix(in srgb,var(--blue) 7%,var(--bg))}
+.z2{fill:color-mix(in srgb,var(--mag) 6%,var(--bg))}
+.z3{fill:color-mix(in srgb,var(--ink) 5%,var(--bg))}
+.pi{fill:none;stroke:var(--ink);stroke-width:1.6}
+.nd{fill:var(--bg);stroke:var(--ink);stroke-width:1.2}
+.nd.acc{stroke:var(--mag);stroke-width:2.2}
+.ch{fill:color-mix(in srgb,var(--blue) 13%,var(--bg))}
+.ch.acc{fill:color-mix(in srgb,var(--mag) 13%,var(--bg))}
+.ln{fill:none;stroke:var(--ink);stroke-width:1.4}
+.ln.acc{stroke:var(--mag);stroke-width:2.6}
+.ln.dsh{stroke-dasharray:6 4}
+.mk{fill:var(--ink)}
+.mka{fill:var(--mag)}
+.t{font-size:13px;font-weight:700}
+.tp{font-size:15px;font-weight:700}
+.s{font-size:12px;fill:var(--mute)}
+.c{font-size:12px;text-anchor:middle}
+.l{font-size:12px;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.la{fill:var(--mag);font-weight:700}
+.m{text-anchor:middle}
+.z{font-size:12px;font-weight:700;fill:var(--blue)}</style>
+          <rect class="bg" width="1200" height="760"/>
+          <defs>
+            <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk" d="M0,0L10,5L0,10z"/></marker>
+            <marker id="aa" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path class="mka" d="M0,0L10,5L0,10z"/></marker>
+          </defs>
+
+          <!-- zones -->
+          <rect class="zn z1" x="12" y="40" width="716" height="548" rx="14"/>
+          <rect class="zn z2" x="752" y="40" width="436" height="548" rx="14"/>
+          <rect class="zn z3" x="12" y="612" width="1176" height="136" rx="14"/>
+          <text class="z" x="28" y="64">Indoor bench</text>
+          <text class="z" x="768" y="64">Internet</text>
+          <text class="z" x="28" y="636">Home network</text>
+
+          <!-- radio chain -->
+          <rect class="nd acc" x="28" y="92" width="160" height="48" rx="8"/>
+          <text class="t" x="40" y="112">Aircraft overhead</text>
+          <text class="s" x="40" y="130">ADS-B at 1090 MHz</text>
+          <rect class="nd" x="28" y="176" width="160" height="48" rx="8"/>
+          <text class="t" x="40" y="196">1090 MHz antenna</text>
+          <text class="s" x="40" y="214">5.5 dBi, 66 cm</text>
+          <rect class="nd" x="28" y="260" width="160" height="52" rx="8"/>
+          <text class="t" x="40" y="281">Pro Stick Plus</text>
+          <text class="s" x="40" y="299">SAW filter + LNA</text>
+          <line class="ln acc" x1="108" y1="140" x2="108" y2="175" marker-end="url(#aa)"/>
+          <text class="l la" x="118" y="163">radio</text>
+          <line class="ln acc" x1="108" y1="224" x2="108" y2="259" marker-end="url(#aa)"/>
+          <text class="l la" x="118" y="247">coax</text>
+          <polyline class="ln acc" points="188,286 300,286 300,231" marker-end="url(#aa)"/>
+          <text class="l la" x="238" y="278">USB 2</text>
+
+          <!-- the Pi -->
+          <rect class="pi" x="228" y="84" width="484" height="492" rx="12"/>
+          <text class="tp" x="244" y="107">Raspberry Pi 4</text>
+          <text class="s" x="370" y="107">microSD · Docker Compose · WiFi</text>
+
+          <rect class="nd" x="244" y="120" width="452" height="110" rx="8"/>
+          <text class="t" x="260" y="142">ultrafeeder</text>
+          <rect class="ch acc" x="260" y="154" width="90" height="28" rx="5"/><text class="c" x="305" y="173">readsb</text>
+          <rect class="ch" x="360" y="154" width="118" height="28" rx="5"/><text class="c" x="419" y="173">tar1090 :8080</text>
+          <rect class="ch" x="488" y="154" width="96" height="28" rx="5"/><text class="c" x="536" y="173">graphs1090</text>
+          <rect class="ch" x="594" y="154" width="90" height="28" rx="5"/><text class="c" x="639" y="173">MLAT client</text>
+          <text class="s" x="260" y="212">Decodes and tracks · autogain · heatmaps saved to data/</text>
+
+          <line class="ln" x1="640" y1="230" x2="640" y2="261" marker-end="url(#a)"/>
+          <text class="l" x="648" y="251">Beast</text>
+          <rect class="nd" x="516" y="262" width="180" height="56" rx="8"/>
+          <text class="t" x="530" y="284">piaware</text>
+          <text class="s" x="530" y="302">FlightAware feeder</text>
+
+          <line class="ln acc" x1="470" y1="230" x2="470" y2="264"/>
+          <text class="l la m" x="470" y="282">aircraft.json</text>
+          <text class="l la m" x="470" y="298">every 5 s</text>
+          <line class="ln acc" x1="470" y1="306" x2="470" y2="349" marker-end="url(#aa)"/>
+
+          <rect class="nd acc" x="244" y="350" width="452" height="210" rx="8"/>
+          <text class="t" x="260" y="374">Ticker renderer · :8090</text>
+          <rect class="ch" x="260" y="388" width="100" height="28" rx="5"/><text class="c" x="310" y="407">poll</text>
+          <rect class="ch" x="370" y="388" width="112" height="28" rx="5"/><text class="c" x="426" y="407">overhead zone</text>
+          <rect class="ch" x="492" y="388" width="78" height="28" rx="5"/><text class="c" x="531" y="407">events</text>
+          <rect class="ch acc" x="580" y="388" width="104" height="28" rx="5"/><text class="c" x="632" y="407">render</text>
+          <text class="s" x="260" y="442">Overhead: within 5 km and below 10,000 ft, set per profile</text>
+          <text class="s" x="260" y="462">Passes, Boeing tests, Chinooks, UP NEXT predictions</text>
+          <text class="s" x="260" y="482">One image per display profile, same bytes for every display</text>
+          <rect class="ch" x="260" y="504" width="126" height="30" rx="5"/><text class="c" x="323" y="524">ticker.sqlite</text>
+          <rect class="ch" x="396" y="504" width="150" height="30" rx="5"/><text class="c" x="471" y="524">route caches</text>
+          <rect class="ch" x="556" y="504" width="128" height="30" rx="5"/><text class="c" x="620" y="524">03:00 backup copy</text>
+
+          <!-- internet -->
+          <rect class="nd" x="790" y="124" width="378" height="72" rx="8"/>
+          <text class="t" x="806" y="150">adsb.lol · airplanes.live · adsb.fi</text>
+          <text class="s" x="806" y="170">community aggregators, MLAT synced</text>
+          <line class="ln" x1="696" y1="160" x2="789" y2="160" marker-end="url(#a)"/>
+          <text class="l m" x="743" y="152">Beast + MLAT</text>
+
+          <rect class="nd" x="790" y="262" width="378" height="56" rx="8"/>
+          <text class="t" x="806" y="284">FlightAware</text>
+          <text class="s" x="806" y="302">via piaware</text>
+          <line class="ln" x1="696" y1="290" x2="789" y2="290" marker-end="url(#a)"/>
+          <text class="l m" x="743" y="282">Beast + MLAT</text>
+
+          <rect class="nd" x="790" y="384" width="378" height="52" rx="8"/>
+          <text class="t" x="806" y="405">adsb.im route API</text>
+          <text class="s" x="806" y="423">first choice: &#8804;100 callsigns per 30 s, cached 6 h</text>
+          <line class="ln" x1="790" y1="410" x2="697" y2="410" marker-end="url(#a)"/>
+          <text class="l m" x="743" y="402">routes</text>
+
+          <rect class="nd" x="790" y="474" width="378" height="52" rx="8"/>
+          <text class="t" x="806" y="495">adsbdb</text>
+          <text class="s" x="806" y="513">routes adsb.im doesn't have, cached</text>
+          <line class="ln" x1="790" y1="500" x2="697" y2="500" marker-end="url(#a)"/>
+          <text class="l m" x="743" y="492">fallback</text>
+
+          <!-- home network -->
+          <rect class="nd" x="244" y="652" width="170" height="64" rx="8"/>
+          <text class="t" x="258" y="677">Tablet or laptop</text>
+          <text class="s" x="258" y="696">live map in a browser</text>
+          <line class="ln" x1="329" y1="576" x2="329" y2="651" marker-end="url(#a)"/>
+          <text class="l" x="337" y="604">tar1090 · :8080</text>
+
+          <rect class="nd acc" x="450" y="652" width="234" height="64" rx="8"/>
+          <text class="t" x="464" y="677">Kids' display</text>
+          <text class="s" x="464" y="696">CrowPanel 7&#8243; · ESP32-S3</text>
+          <line class="ln acc" x1="567" y1="560" x2="567" y2="651" marker-end="url(#aa)"/>
+          <text class="l la" x="576" y="600">ticker.png · 10 s</text>
+          <text class="l" x="576" y="618">304 if unchanged</text>
+
+          <rect class="nd" x="790" y="652" width="150" height="64" rx="8"/>
+          <text class="t" x="804" y="677">devbox</text>
+          <text class="s" x="804" y="696">LXC on the homelab</text>
+          <polyline class="ln dsh" points="702,576 702,684 789,684" marker-end="url(#a)"/>
+          <text class="l m" x="746" y="676">03:40 pull</text>
+          <text class="l m" x="746" y="702">read-only</text>
+
+          <rect class="nd" x="1018" y="652" width="150" height="64" rx="8"/>
+          <text class="t" x="1032" y="677">NAS</text>
+          <text class="s" x="1032" y="696">SMB share</text>
+          <line class="ln dsh" x1="940" y1="684" x2="1017" y2="684" marker-end="url(#a)"/>
+          <text class="l m" x="979" y="676">rclone</text>
+        </svg>

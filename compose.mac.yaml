@@ -1,0 +1,34 @@
+# Mac bench test: the Pro Stick runs on macOS, ultrafeeder runs in Docker.
+#
+# Docker Desktop can't pass a USB SDR into a container, so native readsb
+# (scripts/mac-readsb.sh) owns the stick and serves Beast on localhost:30005.
+# Ultrafeeder runs with no SDR and pulls that feed, giving the real tar1090
+# map, graphs1090, and /data/aircraft.json on http://localhost:8080.
+#
+#   scripts/mac-readsb.sh                       # terminal 1, leave running
+#   docker compose -f compose.yaml -f compose.mac.yaml up -d ultrafeeder
+#   scripts/bench-check.sh http://localhost:8080 30
+#
+# Bench only: never use this file on the Pi. Feeding (Phase 2) stays off;
+# an indoor window antenna on a laptop is no MLAT station.
+
+services:
+  ultrafeeder:
+    # No USB device on Docker Desktop.
+    device_cgroup_rules: !reset []
+    # Drops /dev/bus/usb and /proc/diskstats, which don't exist on macOS.
+    volumes: !override
+      - ./data/ultrafeeder/globe_history:/var/globe_history
+      - ./data/ultrafeeder/graphs1090:/var/lib/collectd
+    environment:
+      # The README says to leave this unset with no SDR. Empty counts as unset.
+      - READSB_DEVICE_TYPE=
+      - READSB_GAIN=
+      - READSB_RTLSDR_DEVICE=
+      - READSB_RTLSDR_PPM=
+      # Pull Beast from native readsb on the Mac.
+      - ULTRAFEEDER_CONFIG=adsb,host.docker.internal,30005,beast_in
+      # No /proc/diskstats on Docker Desktop.
+      - GRAPHS1090_DISABLE_CHART_DISK_USAGE=true
+      - GRAPHS1090_DISABLE_CHART_DISK_IOPS=true
+      - GRAPHS1090_DISABLE_CHART_DISK_BANDWIDTH=true

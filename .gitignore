@@ -1,0 +1,34 @@
+# Secrets and station-specific config
+.env
+CLAUDE.local.md
+
+# Container state (graphs, heatmap history)
+data/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Renderer database
+*.db
+*.sqlite
+*.sqlite3
+
+.DS_Store
+
+# Raw adsb.lol captures (large; cut small fixtures from these)
+recordings/
+
+# Renderer prototype output and adsbdb cache
+renderer/preview/
+renderer/.cache/
+
+# ESPHome
+firmware/**/secrets.yaml
+firmware/**/.esphome/
+
+# Basemaps built for a station (scripts/build_basemap.py); only the example ships
+renderer/assets/map/*.json
+!renderer/assets/map/puget_sound.json

@@ -1,0 +1,159 @@
+# Plane Ticker stack. Phase status lives in docs/roadmap.md.
+#
+#   `docker compose up -d` starts ultrafeeder (feeding the community
+#   aggregators) and piaware (FlightAware). fr24feed is off until
+#   COMPOSE_PROFILES=fr24 is set in .env, along with FR24_SHARING_KEY.
+#   renderer serves the displays' images on :8090 (/ticker.png?profile=...).
+#
+# Env vars checked against the sdr-enthusiasts READMEs on 2026-10-31.
+# Images are pinned to an sdr-enthusiasts build tag plus its digest (the
+# multi-arch index), so a pull never changes what runs. To update one: pick a
+# newer latest-build-N from the image's GitHub packages page, get its digest
+# (`docker buildx imagetools inspect <image>:latest-build-N`, the top-level
+# Digest), replace both below, then `docker compose pull <service> && docker
+# compose up -d <service>`. Pinned 2026-12-19 to the builds running since
+# Nov 2026; fr24feed's had never been pulled, so it's the newest that day.
+
+name: plane-ticker
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  ultrafeeder:
+    image: ghcr.io/sdr-enthusiasts/docker-adsb-ultrafeeder:latest-build-987@sha256:febcaead2e0a6855cce74d05b9c799d93997fc0ed1d39850dbc39a517a9999fa
+    container_name: ultrafeeder
+    hostname: ultrafeeder
+    restart: unless-stopped
+    logging: *logging
+    # Upstream prefers this to `devices:`: the dongle recovers after a hot-plug.
+    device_cgroup_rules:
+      - "c 189:* rwm"
+    ports:
+      - "8080:80" # tar1090 at /, graphs1090 at /graphs1090, JSON at /data/
+    environment:
+      - LOGLEVEL=verbose
+      - TZ=${FEEDER_TZ}
+      # SDR. The Pro Stick Plus has its own LNA, so let readsb's autogain drive it.
+      - READSB_DEVICE_TYPE=rtlsdr
+      - READSB_GAIN=auto
+      - READSB_RTLSDR_DEVICE=${ADSB_SDR_SERIAL}
+      - READSB_RTLSDR_PPM=${ADSB_SDR_PPM}
+      # Station location
+      - READSB_LAT=${FEEDER_LAT}
+      - READSB_LON=${FEEDER_LONG}
+      - READSB_ALT=${FEEDER_ALT_M}m
+      - READSB_RX_LOCATION_ACCURACY=2
+      - READSB_STATS_RANGE=true
+      # Identity sent to aggregators
+      - UUID=${MULTIFEEDER_UUID}
+      - MLAT_USER=${FEEDER_NAME}
+      # Community aggregators (Phase 2, on since 2026-11-21).
+      # Keep the trailing semicolons, except on the last line.
+      # --privacy hides the receiver pin on MLAT coverage maps.
+      - ULTRAFEEDER_CONFIG=
+          adsb,in.adsb.lol,30004,beast_reduce_plus_out;
+          adsb,feed.airplanes.live,30004,beast_reduce_plus_out;
+          adsb,feed.adsb.fi,30004,beast_reduce_plus_out;
+          mlat,in.adsb.lol,31090,--privacy;
+          mlat,feed.airplanes.live,31090,--privacy;
+          mlat,feed.adsb.fi,31090,--privacy
+      # tar1090 map. AC_DB adds registration and type to aircraft.json.
+      - UPDATE_TAR1090=true
+      - TAR1090_PAGETITLE=Plane Ticker
+      - TAR1090_PLANECOUNTINTITLE=true
+      - TAR1090_MESSAGERATEINTITLE=true
+      - TAR1090_ENABLE_AC_DB=true
+      - TAR1090_USEROUTEAPI=true
+      - TAR1090_SITESHOW=true
+      - TAR1090_RANGE_OUTLINE_COLORED_BY_ALTITUDE=true
+      - GRAPHS1090_DARKMODE=true
+    volumes:
+      - ./data/ultrafeeder/globe_history:/var/globe_history
+      - ./data/ultrafeeder/graphs1090:/var/lib/collectd
+      - /proc/diskstats:/proc/diskstats:ro
+      - /dev/bus/usb:/dev/bus/usb
+    tmpfs:
+      - /run:exec,size=256M
+
+  piaware:
+    image: ghcr.io/sdr-enthusiasts/docker-piaware:latest-build-680@sha256:721f83dbb8d3bf05769a1469c766ac83152cebb21743382263ec52aa117ba065
+    container_name: piaware
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - ultrafeeder
+    environment:
+      - TZ=${FEEDER_TZ}
+      - FEEDER_ID=${PIAWARE_FEEDER_ID}
+      - RECEIVER_TYPE=relay
+      - BEASTHOST=ultrafeeder
+      - BEASTPORT=30005
+      # Push FlightAware's MLAT results into ultrafeeder's MLAT hub.
+      - MLAT_RESULTS_BEASTHOST=ultrafeeder
+      - MLAT_RESULTS_BEASTPORT=31004
+    tmpfs:
+      - /run:exec,size=64M
+      - /var/log
+
+  renderer:
+    build: ./renderer
+    image: plane-ticker-renderer:local
+    container_name: renderer
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - ultrafeeder
+    ports:
+      - "8090:8000" # /ticker.png, /ticker.jpg, /overhead.json, /healthz
+    environment:
+      - AIRCRAFT_URL=http://ultrafeeder/data/aircraft.json
+      - FEEDER_LAT=${FEEDER_LAT}
+      - FEEDER_LONG=${FEEDER_LONG}
+      - FEEDER_TZ=${FEEDER_TZ}
+      - TZ=${FEEDER_TZ} # log timestamps
+      - ADSBIM_CONTACT=${ADSBIM_CONTACT:-} # adsb.im route API User-Agent contact
+      - CACHE_DIR=/cache
+      - GLOBE_HISTORY=/globe_history # UP NEXT trains on the station's heatmaps
+      - BACKUP_DIR=/backup # daily copy of ticker.sqlite for the nightly NAS pull
+      - DASHBOARD_MAP=${DASHBOARD_MAP:-} # all | one; empty uses profiles.toml (all)
+      # Your region: airports and the map (renderer/src/ticker/region.py)
+      - HOME_AIRPORT=${HOME_AIRPORT:-}
+      - OTHER_AIRPORTS=${OTHER_AIRPORTS:-}
+      - AIRPORT_MAP_LABELS=${AIRPORT_MAP_LABELS:-}
+      - BASEMAP=${BASEMAP:-}
+    volumes:
+      # adsbdb cache (one small write per new callsign) and the UP NEXT models
+      # (rewritten about daily), so fine on the microSD.
+      - ./data/renderer:/cache
+      # A consistent copy of ticker.sqlite, written after 03:00 each day. The
+      # devbox's scripts/pull-to-nas.sh pulls this folder at 03:40.
+      - ./data/renderer-backup:/backup
+      - ./data/ultrafeeder/globe_history:/globe_history:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+
+  fr24feed:
+    profiles: [fr24] # skipped for now (2026-11-21); needs FR24_SHARING_KEY
+    image: ghcr.io/sdr-enthusiasts/docker-flightradar24:latest-build-878@sha256:876b92ef72061449d4935657f824a8964f15d0a78740233eefd010495ff24656
+    container_name: fr24feed
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - ultrafeeder
+    ports:
+      - "8754:8754" # fr24feed status page
+    environment:
+      - BEASTHOST=ultrafeeder
+      - BEASTPORT=30005
+      - FR24KEY=${FR24_SHARING_KEY}
+      # fr24feed's own signup says MLAT needs its bundled dump1090, not a Beast
+      # relay like this one, and upstream's signup steps answer "no". See roadmap.
+      - MLAT=no
+    dns_search: . # upstream workaround for a Docker/fr24feed connection bug
