@@ -2,7 +2,7 @@
 
 A home ADS-B station on a Raspberry Pi 4 that does two things:
 
-- **It drives a wall display for kids.** It decodes 1090 MHz traffic, works out which aircraft are passing overhead, and renders a dashboard for an ESP32 panel: airline, aircraft type, route, altitude, and a live map. It also predicts the next arrivals and puts up a full-screen card for Boeing test flights and Chinook helicopters.
+- **It drives a wall display for kids.** It decodes 1090 MHz traffic, works out which aircraft are passing overhead, and renders a dashboard for an ESP32 panel: airline, aircraft type, route, altitude, and a live map. It also predicts the next arrivals and puts up a special "LOOK UP!" card for Boeing test flights and Chinook helicopters.
 - **It feeds the tracking networks.** It sends its data, with MLAT, to adsb.lol, airplanes.live, adsb.fi, and FlightAware.
 
 ![The 7-inch wall display on a desk, live: American 767 landing at 3,750 ft one mile away, a map with the planes around it, three arrivals up next with their countdowns, and the plane that just went by](docs/images/device.jpg)
@@ -28,11 +28,11 @@ This page assumes you know what ADS-B is and are comfortable with Docker Compose
 - **Spare the microSD.** Live data sits in tmpfs and logs are capped, and history is written in batches.
 - **Pulled backups.** A separate host pulls history read-only every night, so the Pi holds no backup credentials.
 
-The dashboard, and the full-screen card for a Boeing test flight right above the house:
+The dashboard, and the "LOOK UP!" card for a Boeing test flight right above the house:
 
 ![The wall display: the plane overhead right now on a map, its height and speed, the next planes on their way, and the ones that just went by, each in its own color on the map and in the list](docs/images/dashboard.png)
 
-![The full-screen card for a Boeing test flight right above the house](docs/images/look-up.png)
+![The "LOOK UP!" card for a Boeing test flight right above the house, with the next and latest planes still listed beside it](docs/images/look-up.png)
 
 [`docs/architecture.md`](docs/architecture.md) covers it all in depth: the renderer's loop, threads, and caching; microSD writes; the backup chain; and a table of what's built vs. planned.
 

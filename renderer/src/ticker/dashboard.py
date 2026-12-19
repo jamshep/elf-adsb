@@ -31,7 +31,7 @@ BUS = (255, 196, 0)
 LIVE_S = 20
 # A Boeing test flight nearby can circle for hours. While other planes are
 # around, its card takes turns with the usual main card, BOEING_TURN_S each.
-# Chinooks and the full-screen "LOOK UP!" cards keep the spot to themselves.
+# Chinooks and the "LOOK UP!" cards keep the spot to themselves.
 BOEING_TURN_S = 20
 OTHER_TRAFFIC_S = 300  # the latest pass counts as "around" for this long
 # Each plane keeps one color on the map and in the side list.
@@ -46,6 +46,7 @@ NM_PER_MI = 0.868976
 COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"]
 
 
+LOOK_UP = (255, 214, 0)  # the "LOOK UP!" yellow
 BOEING_BLUE = (29, 95, 209)
 BOEING_BG = (8, 38, 92)
 
@@ -56,12 +57,12 @@ class SpotStyle:
 
     chip: str  # the label over the card
     chip_bg: tuple
-    bg: tuple  # full-screen card background
+    bg: tuple  # "LOOK UP!" card background
     tile_bg: tuple
     tile_label: tuple
     sub_ink: tuple
     headline: str  # under "LOOK UP!"
-    extra: str | None  # a fun line on the full-screen card
+    extra: str | None  # a fun line on the "LOOK UP!" card
     one: str  # "N <one/many> near us today"
     many: str
     short: str  # header count: "· 2 Boeing tests"
@@ -106,8 +107,6 @@ def render_dashboard(rows: list[TickerRow], now: dt.datetime, profile: Profile,
     s = H / 480  # scale factor; everything below is laid out at 800x480
     if boeing and _boeing_steps_aside(boeing, now, rows, upcoming):
         boeing = None
-    if boeing and boeing.overhead:
-        return _boeing_overhead(boeing, now, W, H, s)
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
 
@@ -132,9 +131,11 @@ def render_dashboard(rows: list[TickerRow], now: dt.datetime, profile: Profile,
         return img
     side_rows = rows[1:]
     if boeing:
-        # The Boeing card holds the big spot; the plane overhead right now (if
-        # any) moves to the side list, marked "now", instead of flickering in.
-        _boeing_card(img, d, boeing, (0, hh, split, H), s)
+        # The Boeing or Chinook card holds the big spot (the "LOOK UP!" one when
+        # it's right by the house); the plane overhead right now (if any) moves
+        # to the side list, marked "now", instead of flickering in.
+        card = _look_up_card if boeing.overhead else _boeing_card
+        card(img, d, boeing, (0, hh, split, H), s)
         side_rows = list(rows)
     elif rows:
         _hero(img, d, rows[0], (0, hh, split, H), s, station, color_coded,
@@ -227,16 +228,38 @@ def _hero(img, d, row: TickerRow, box, s, station=None, color_coded=True, others
             sf, sub = _fit(sub, REGULAR, round(15 * s), tw - 20 * s)
             d.text((tx0 + 12 * s, ty0 + th * 0.8), sub, font=sf, fill=MUTED, anchor="lm")
 
-    # Route: one column per stop, code over city
-    _stops(img, d, row, (x, by + side + 14 * s), x1 - x0 - 2 * pad, s)
+    # Route: one column per stop, code over city. The tail number sits to its right,
+    # under the right-hand tiles, when the route fits beside it at full size.
+    route_w = x1 - x0 - 2 * pad
+    ry = by + side + 14 * s
+    tag_x = gx + tw + 12 * s
+    if (reg := tail_number(row)) and _route_width(d, row, route_w, s) <= tag_x - x - 16 * s:
+        _tail_tag(d, reg, (tag_x, ry, x1 - pad), s)
+    _stops(img, d, row, (x, ry), route_w, s)
 
 
-def _stops(img, d, row: TickerRow, at, max_w, s):
-    x, top = at
-    if not row.stops:
-        f, text = _fit(row.note or "", REGULAR, round(26 * s), max_w)
-        d.text((x, top + 22 * s), text, font=f, fill=MUTED, anchor="lm")
-        return
+def tail_number(row: TickerRow) -> str | None:
+    """The registration, unless it's already the plane's name (no flight number)."""
+    return row.reg if row.reg and row.reg not in row.title else None
+
+
+def spot_tail_number(b: BoeingView) -> str | None:
+    """The registration for a Boeing or Chinook card, whose name never is one."""
+    reg = b.row.reg
+    return reg if reg and reg != b.callsign else None
+
+
+def _tail_tag(d, reg: str, at, s):
+    """ "TAIL NUMBER" over the registration, from x to max_x, starting at y."""
+    x, y, max_x = at
+    lf = _fit("TAIL NUMBER", BOLD, round(13 * s), max_x - x)[0]
+    d.text((x + 12 * s, y + 6 * s), "TAIL NUMBER", font=lf, fill=MUTED, anchor="lm")
+    vf, v = _fit(reg, BOLD, round(27 * s), max_x - x - 12 * s, min_scale=0.6)
+    d.text((x + 12 * s, y + 34 * s), v, font=vf, fill=INK, anchor="lm")
+
+
+def _stops_layout(d, row: TickerRow, max_w, s):
+    """Sizes for the route row: the largest code size whose columns fit in max_w."""
     n = len(row.stops)
     labels = [(st.code or ("?" if not st.city else ""), st.city or ("somewhere" if not st.code else ""))
               for st in row.stops]
@@ -249,6 +272,28 @@ def _stops(img, d, row: TickerRow, at, max_w, s):
         widths = [max(d.textlength(c, font=cf), min(room, d.textlength(t, font=tf))) for c, t in labels]
         if sum(widths) + (n - 1) * (arrow_w + 2 * gap) <= max_w:
             break
+    return labels, code_size, cf, tf, arrow_w, gap, room, widths
+
+
+def _route_width(d, row: TickerRow, max_w, s) -> float:
+    """How wide the route row draws at full size in max_w; inf if it has to shrink."""
+    if not row.stops:
+        f, text = _fit(row.note or "", REGULAR, round(26 * s), max_w)
+        return d.textlength(text, font=f) if f.size == round(26 * s) else float("inf")
+    _, code_size, _, _, arrow_w, gap, _, widths = _stops_layout(d, row, max_w, s)
+    if code_size < round(34 * s):
+        return float("inf")
+    return sum(widths) + (len(widths) - 1) * (arrow_w + 2 * gap)
+
+
+def _stops(img, d, row: TickerRow, at, max_w, s):
+    x, top = at
+    if not row.stops:
+        f, text = _fit(row.note or "", REGULAR, round(26 * s), max_w)
+        d.text((x, top + 22 * s), text, font=f, fill=MUTED, anchor="lm")
+        return
+    n = len(row.stops)
+    labels, code_size, cf, tf, arrow_w, gap, room, widths = _stops_layout(d, row, max_w, s)
 
     code_y, city_y = top + 20 * s, top + 20 * s + code_size * 0.85
     for i, ((code, city), w) in enumerate(zip(labels, widths)):
@@ -401,7 +446,12 @@ def _boeing_card(img, d, b: BoeingView, box, s):
 
     n = b.today
     line = f"{n} {b.style.one if n == 1 else b.style.many} near us today"
-    f, line = _fit(line, REGULAR, round(22 * s), x1 - x0 - 2 * pad)
+    line_w = x1 - x0 - 2 * pad
+    if reg := spot_tail_number(b):
+        tag_x = gx + tw + 12 * s
+        _tail_tag(d, reg, (tag_x, by + side + 14 * s, x1 - pad), s)
+        line_w = tag_x - x - 16 * s
+    f, line = _fit(line, REGULAR, round(22 * s), line_w)
     d.text((x, by + side + 34 * s), line, font=f, fill=MUTED, anchor="lm")
 
 
@@ -508,54 +558,59 @@ def _map_box(img, box, s, station, planes: list[MapPlane], plane_px=None, radius
     img.paste(m, (round(x0), round(y0)), rounded)
 
 
-def _boeing_overhead(b: BoeingView, now: dt.datetime, W, H, s) -> Image.Image:
-    """The special full-screen card: a Boeing test flight or a Chinook right by the house."""
+def _look_up_card(img, d, b: BoeingView, box, s):
+    """The "LOOK UP!" card: a Boeing test flight or a Chinook right by the house.
+
+    It takes the big spot in the style's colors; the side list stays, so the
+    other planes are still on the screen."""
+    x0, y0, x1, y1 = box
     st = b.style
-    img = Image.new("RGB", (W, H), st.bg)
-    d = ImageDraw.Draw(img)
     row = b.row
-    pad = round(32 * s)
-    clock = f"{now.hour % 12 or 12}:{now.minute:02d}"
-    d.text((W - pad, pad), clock, font=_fit(clock, BOLD, round(26 * s), W)[0], fill=MUTED, anchor="rt")
+    d.rectangle([x0, y0, x1, y1], fill=st.bg)
+    pad = round(20 * s)
+    x, w = x0 + pad, x1 - x0 - 2 * pad
 
-    size = round(H * 0.5)  # fits above the stat tiles, which start at 0.66 H
-    px0, py0 = W - pad - size, round(H * 0.12)
     # The map, with a big plane right where it is: within a few miles of the house.
+    size = round(196 * s)
+    px0, py0 = x1 - pad - size, round(y0 + 16 * s)
     _map_box(img, (px0, py0, px0 + size, py0 + size), s, b.station, _boeing_planes(b),
-             plane_px=round(size * 0.42), radius=18)
+             plane_px=round(size * 0.42), radius=16)
 
-    left_w = px0 - pad * 2
-    f, t = _fit("LOOK UP!", BOLD, round(112 * s), left_w)
-    d.text((pad, H * 0.2), t, font=f, fill=(255, 214, 0), anchor="lm")
-    f, t = _fit(st.headline, BOLD, round(30 * s), left_w, min_scale=0.6)
-    d.text((pad, H * 0.36), t, font=f, fill=INK, anchor="lm")
-    sub = " · ".join(p for p in (row.model, b.callsign) if p and p != "Mystery plane")
-    f, t = _fit(sub, REGULAR, round(26 * s), left_w)
-    d.text((pad, H * 0.45), t, font=f, fill=st.sub_ink, anchor="lm")
+    # LOOK / UP!, stacked beside the map
+    f = _fit("LOOK", BOLD, round(88 * s), px0 - x - 16 * s, min_scale=0.5)[0]
+    d.text((x, py0 + size * 0.26), "LOOK", font=f, fill=LOOK_UP, anchor="lm")
+    d.text((x, py0 + size * 0.72), "UP!", font=f, fill=LOOK_UP, anchor="lm")
+
+    ty = py0 + size + 24 * s
+    f, text = _fit(st.headline, BOLD, round(24 * s), w, min_scale=0.6)
+    d.text((x, ty), text, font=f, fill=INK, anchor="lm")
+    line = " · ".join(p for p in (row.model if row.model != "Mystery plane" else None, b.callsign,
+                                  spot_tail_number(b)) if p)
+    f, text = _fit(line, REGULAR, round(20 * s), w)
+    d.text((x, ty + 30 * s), text, font=f, fill=st.sub_ink, anchor="lm")
     if st.extra:
-        f, t = _fit(st.extra, BOLD, round(24 * s), left_w, min_scale=0.6)
-        d.text((pad, H * 0.54), t, font=f, fill=(255, 214, 0), anchor="lm")
+        f, text = _fit(st.extra, BOLD, round(20 * s), w, min_scale=0.6)
+        d.text((x, ty + 60 * s), text, font=f, fill=LOOK_UP, anchor="lm")
     elif b.country and b.country != "United States":
-        fh = round(40 * s)
+        fh = round(28 * s)
         fw = flag_width(row.flag, fh)
-        f, t = _fit(_boeing_title(b), BOLD, round(26 * s), left_w - (fw + 14 * s if fw else 0))
-        d.text((pad, H * 0.54), t, font=f, fill=(255, 214, 0), anchor="lm")
-        paste_flag(img, row.flag, pad + d.textlength(t, font=f) + 14 * s, H * 0.54, fh)
+        f, text = _fit(_boeing_title(b), BOLD, round(20 * s), w - (fw + 12 * s if fw else 0))
+        d.text((x, ty + 60 * s), text, font=f, fill=LOOK_UP, anchor="lm")
+        paste_flag(img, row.flag, x + d.textlength(text, font=f) + 12 * s, ty + 60 * s, fh)
 
     where, direction = _where(row)
-    look = "look straight up" if where == "overhead!" else f"look {direction.replace('to the ', '')}" \
-        if direction else ""
-    stats = [("HOW HIGH", _feet(row.alt_ft)), ("HOW FAST", _mph(row.speed_kt)), ("WHERE", look or where)]
-    tw = (W - 2 * pad - 2 * 16 * s) / 3
-    ty = H * 0.66
+    look = "straight up" if where == "overhead!" else (direction or where).replace("to the ", "")
+    stats = [("HOW HIGH", _feet(row.alt_ft)), ("HOW FAST", _mph(row.speed_kt)), ("LOOK", look)]
+    gap = 12 * s
+    tw = (w - 2 * gap) / 3
+    top = ty + 82 * s
     for i, (label, value) in enumerate(stats):
-        x = pad + i * (tw + 16 * s)
-        d.rounded_rectangle([x, ty, x + tw, H - pad], radius=16 * s, fill=st.tile_bg)
-        lf = _fit(label, BOLD, round(15 * s), tw)[0]
-        d.text((x + 18 * s, ty + 26 * s), label, font=lf, fill=st.tile_label, anchor="lm")
-        vf, v = _fit(value, BOLD, round(40 * s), tw - 36 * s, min_scale=0.55)
-        d.text((x + 18 * s, ty + (H - pad - ty) * 0.62), v, font=vf, fill=INK, anchor="lm")
-    return img
+        tx = x + i * (tw + gap)
+        d.rounded_rectangle([tx, top, tx + tw, y1 - pad], radius=12 * s, fill=st.tile_bg)
+        lf = _fit(label, BOLD, round(13 * s), tw)[0]
+        d.text((tx + 12 * s, top + 18 * s), label, font=lf, fill=st.tile_label, anchor="lm")
+        vf, v = _fit(value, BOLD, round(26 * s), tw - 24 * s, min_scale=0.55)
+        d.text((tx + 12 * s, top + (y1 - pad - top) * 0.64), v, font=vf, fill=INK, anchor="lm")
 
 
 def boeing_view(flight, station: tuple[float, float], now: float, today: int,
