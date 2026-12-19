@@ -167,6 +167,7 @@ def describe(aircraft: dict, route: Route | None = None, *, alt_ft: int | None =
         distance_km=dist,
         bearing_deg=bearing,
         flag=_flag_for(aircraft["hex"]),
+        reg=(aircraft.get("r") or "").strip() or None,
     )
 
 

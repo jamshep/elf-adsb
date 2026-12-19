@@ -55,6 +55,7 @@ class TickerRow:
     bearing_deg: float | None = None  # from the house to the plane
     eta_s: float | None = None  # UP NEXT: seconds until it's expected overhead
     flag: str | None = None  # ISO code of the state of registration, when not the US
+    reg: str | None = None  # registration (tail number), e.g., "N431SY"
     # Recent path for the dashboard's map: (east_nm, north_nm) from the house, oldest
     # first, ending where the row's numbers were measured. Empty: position only.
     trail: tuple[tuple[float, float], ...] = ()

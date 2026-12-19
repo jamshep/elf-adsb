@@ -71,10 +71,12 @@ def main() -> None:
         scenes["quiet_up_next"] = (synthetic_rows(), "7 planes over our house today", [], None)
         scenes["boeing"] = (synthetic_rows()[1:], "7 planes over our house today · 2 Boeing tests",
                             synthetic_upcoming(), synthetic_boeing(overhead=False))
-        scenes["boeing_overhead"] = ([], None, [], synthetic_boeing(overhead=True))
+        scenes["boeing_overhead"] = (synthetic_rows()[1:], "7 planes over our house today · 2 Boeing tests",
+                                    synthetic_upcoming()[:1], synthetic_boeing(overhead=True))
         scenes["chinook"] = (synthetic_rows()[1:], "7 planes over our house today · 1 Chinook",
                              synthetic_upcoming(), synthetic_chinook(overhead=False))
-        scenes["chinook_overhead"] = ([], None, [], synthetic_chinook(overhead=True))
+        scenes["chinook_overhead"] = (synthetic_rows()[1:], "7 planes over our house today · 1 Chinook",
+                                    synthetic_upcoming()[:1], synthetic_chinook(overhead=True))
     elif args.heatmap:
         day = dt.date.fromisoformat(args.heatmap)
         stop = _stop_at(day, args.at)
@@ -272,7 +274,7 @@ def _line_to(e: float, n: float, track: float, nm: float, steps: int = 8) -> tup
 
 
 def synthetic_boeing(overhead: bool) -> BoeingView:
-    row = describe({"hex": "71c756", "flight": "BOE586", "t": "B789", "category": "A5", "alt_baro": 12600,
+    row = describe({"hex": "71c756", "flight": "BOE586", "r": "HL8536", "t": "B789", "category": "A5", "alt_baro": 12600,
                     "gs": 300, "track": 330, "baro_rate": 1800, "lat": 47.63, "lon": -122.33},
                    station=SYNTHETIC_STATION)
     # A made-up test loop: out north, a wide circle, and back.
