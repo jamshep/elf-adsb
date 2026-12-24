@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw
 from ticker.liveries import tail
 from ticker.render import (BOLD, REGULAR, RGB, Profile, TickerRow, _ago, _badge, _ellipsize, _fit, _font,
                            _paste_arrow, _paste_icon, _paste_plane, _route, flag_width, paste_flag)
+from ticker.santa import santa_card, santa_turn
 from ticker.silhouettes import mask
 
 BG = (11, 19, 32)
@@ -107,6 +108,10 @@ def render_dashboard(rows: list[TickerRow], now: dt.datetime, profile: Profile,
     s = H / 480  # scale factor; everything below is laid out at 800x480
     if boeing and _boeing_steps_aside(boeing, now, rows, upcoming):
         boeing = None
+    # Christmas Eve: Santa takes a turn, unless a Chinook or a "LOOK UP!" card is up.
+    santa = None if boeing and (boeing.overhead or boeing.kind != "boeing") else santa_turn(now)
+    if santa:
+        boeing = None
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
 
@@ -126,11 +131,14 @@ def render_dashboard(rows: list[TickerRow], now: dt.datetime, profile: Profile,
 
     split = round(W * 0.61)
     color_coded = profile.map_planes == "all"
-    if not rows and not upcoming and not boeing:
+    if not rows and not upcoming and not boeing and not santa:
         _empty(img, d, (0, hh, W, H), s)
         return img
     side_rows = rows[1:]
-    if boeing:
+    if santa:
+        santa_card(img, santa, (0, hh, split, H), s)
+        side_rows = list(rows)
+    elif boeing:
         # The Boeing or Chinook card holds the big spot (the "LOOK UP!" one when
         # it's right by the house); the plane overhead right now (if any) moves
         # to the side list, marked "now", instead of flickering in.
