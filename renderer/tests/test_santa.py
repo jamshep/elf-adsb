@@ -6,7 +6,8 @@ import pytest
 from ticker.dashboard import render_dashboard
 from ticker.preview import synthetic_boeing, synthetic_chinook, synthetic_rows, synthetic_upcoming
 from ticker.render import FLAGS, load_profiles
-from ticker.santa import COUNTRIES, EVERY, PACIFIC, TURN_S, itinerary, santa_turn, santa_view
+from ticker.midnight import COUNTRIES, EVERY, TURN_S
+from ticker.santa import PACIFIC, itinerary, santa_turn, santa_view
 
 
 def pst(hour, minute=0, day=24, second=0):
