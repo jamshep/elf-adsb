@@ -19,11 +19,11 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw
 
 from ticker import midnight
-from ticker.midnight import COUNTRIES, Country, Stop
+from ticker.midnight import BEDTIME_HOUR, COUNTRIES, Country, Stop
 from ticker.render import BOLD, RENDERER_DIR, _fit, _font
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
-START_HOUR, BEDTIME_HOUR, END_HOUR = 8, 19, 22
+START_HOUR, END_HOUR = 8, 22
 
 ART = RENDERER_DIR / "assets/santa"  # Noto Color Emoji
 SKY_TOP, SKY_BOTTOM = (9, 14, 44), (38, 52, 110)

@@ -51,6 +51,11 @@ def test_holds_the_spot_at_midnight_then_takes_turns():
     assert turns(HOLD_MIN) == 1
 
 
+def test_bedtime_starts_at_7pm():
+    assert not newyear_view(dt.datetime(2026, 12, 31, 18, 59, tzinfo=SEATTLE)).bedtime
+    assert newyear_view(dt.datetime(2026, 12, 31, 19, tzinfo=SEATTLE)).bedtime
+
+
 def test_time_left():
     assert [_left(m) for m in (61, 120, 5)] == ["1 hr 1 min", "2 hr", "5 min"]
 

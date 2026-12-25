@@ -2,7 +2,7 @@
 
 On December 31 (in the display's time zone), a card takes a turn in the
 dashboard's big spot: "It's 2027 in Japan!", with fireworks and how long is left
-until midnight here. It starts when the new year reaches Kiribati and follows
+until midnight here (from 7 PM: "Time to go to sleep!"). It starts when the new year reaches Kiribati and follows
 midnight west (ticker.midnight). At midnight here, "Happy New Year!" holds the
 spot for HOLD_MIN minutes, then takes turns until 1 AM.
 """
@@ -18,7 +18,7 @@ from functools import cache
 from PIL import Image, ImageDraw
 
 from ticker import midnight, region
-from ticker.midnight import COUNTRIES, PACIFIC_ISLANDS, WESTERN_AMERICAS, Country, Stop
+from ticker.midnight import BEDTIME_HOUR, COUNTRIES, PACIFIC_ISLANDS, WESTERN_AMERICAS, Country, Stop
 from ticker.render import BOLD, _fit, _font
 
 EVERYWHERE = PACIFIC_ISLANDS + COUNTRIES + WESTERN_AMERICAS
@@ -37,6 +37,7 @@ class NewYearView:
     year: int  # the new one
     country: Country | None  # None: it's midnight here
     minutes_left: int = 0  # until midnight here
+    bedtime: bool = False
 
 
 def itinerary(year: int, tz: dt.tzinfo) -> tuple[Stop, ...]:
@@ -54,7 +55,7 @@ def newyear_view(now: dt.datetime) -> NewYearView | None:
     year = now.year + 1
     here = midnight.country_at(itinerary(year, now.tzinfo), now)
     left = dt.datetime(year, 1, 1, tzinfo=now.tzinfo).timestamp() - now.timestamp()
-    return NewYearView(year, here, math.ceil(left / 60)) if here else None
+    return NewYearView(year, here, math.ceil(left / 60), now.hour >= BEDTIME_HOUR) if here else None
 
 
 def newyear_turn(now: dt.datetime) -> NewYearView | None:
@@ -88,7 +89,7 @@ def newyear_card(img: Image.Image, v: NewYearView, box, s: float) -> None:
     d.rounded_rectangle([x0 + pad, cy - 13 * s, x0 + pad + chip_w, cy + 13 * s], radius=13 * s, fill=CHIP)
     d.text((x0 + pad + chip_w / 2, cy), label, font=f, fill=INK, anchor="mm")
     midnight.draw_place(img, v.country, f"It’s {v.year} in", (x0 + pad, x1 - pad), y0 + 278 * s, s)
-    _banner(d, f"{_left(v.minutes_left)} until our New Year!", (x0, y0, x1, y1), s)
+    _banner(d, "Time to go to sleep!" if v.bedtime else f"{_left(v.minutes_left)} until our New Year!", (x0, y0, x1, y1), s)
 
 
 def _left(minutes: int) -> str:

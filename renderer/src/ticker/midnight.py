@@ -20,6 +20,7 @@ from PIL import ImageDraw
 from ticker.render import BOLD, REGULAR, _font, flag_width, paste_flag
 
 TURN_S = 20  # the same length as the Boeing card's turns
+BEDTIME_HOUR = 19  # from here on, the cards say it's time to go to sleep
 EVERY = 4  # a holiday card gets one turn in this many
 INK = (245, 247, 250)
 SOFT = (190, 205, 235)
