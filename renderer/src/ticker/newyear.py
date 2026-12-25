@@ -5,9 +5,9 @@ dashboard's big spot: "It's 2027 in Japan!", with fireworks and how long is left
 until midnight here (from 7 PM: "Time to go to sleep!"). It starts when the new year reaches Kiribati and follows
 midnight west (ticker.midnight).
 
-"Happy New Year!" parties hold the spot for PARTY_MIN minutes: at midnight in
-London (with Big Ben), early at home for kids who go to bed at 7 (EARLY_PARTY),
-and at the real midnight here, which then takes turns until 1 AM.
+"Happy New Year!" parties hold the spot the whole time: from midnight in London
+(with Big Ben), early at home around the kids' bedtime (EARLY_PARTY), and for
+MIDNIGHT_MIN minutes at the real midnight here, which then takes turns until 1 AM.
 """
 
 from __future__ import annotations
@@ -27,8 +27,9 @@ from ticker.midnight import BEDTIME_HOUR, COUNTRIES, PACIFIC_ISLANDS, WESTERN_AM
 from ticker.render import BOLD, _fit, _font, flag_width, paste_flag
 
 EVERYWHERE = PACIFIC_ISLANDS + COUNTRIES + WESTERN_AMERICAS
-PARTY_MIN = 10
-EARLY_PARTY = (18, 45)  # hour, minute here
+LONDON_MIN = 45
+EARLY_PARTY, EARLY_MIN = (18, 45), 60  # (hour, minute) here, and how long
+MIDNIGHT_MIN = 10
 LONDON = ZoneInfo("Europe/London")
 
 SKY_TOP, SKY_BOTTOM = (8, 8, 30), (44, 26, 84)
@@ -62,11 +63,11 @@ def newyear_view(now: dt.datetime) -> NewYearView | None:
         return None
     year = now.year + 1
     london = now.timestamp() - dt.datetime(year, 1, 1, tzinfo=LONDON).timestamp()
-    if 0 <= london < PARTY_MIN * 60:
+    if 0 <= london < LONDON_MIN * 60:
         return NewYearView(year, None, party="london")
     early = now.hour * 60 + now.minute - (EARLY_PARTY[0] * 60 + EARLY_PARTY[1])
-    if 0 <= early < PARTY_MIN:
-        return NewYearView(year, None, party="early")
+    if 0 <= early < EARLY_MIN:
+        return NewYearView(year, None, bedtime=now.hour >= BEDTIME_HOUR, party="early")
     here = midnight.country_at(itinerary(year, now.tzinfo), now)
     left = dt.datetime(year, 1, 1, tzinfo=now.tzinfo).timestamp() - now.timestamp()
     return NewYearView(year, here, math.ceil(left / 60), now.hour >= BEDTIME_HOUR) if here else None
@@ -75,7 +76,7 @@ def newyear_view(now: dt.datetime) -> NewYearView | None:
 def newyear_turn(now: dt.datetime) -> NewYearView | None:
     """newyear_view(), but only when the card has the spot."""
     v = newyear_view(now)
-    holds = v is not None and (v.party in ("london", "early") or v.party == "home" and now.minute < PARTY_MIN)
+    holds = v is not None and (v.party in ("london", "early") or v.party == "home" and now.minute < MIDNIGHT_MIN)
     return v if holds or midnight.is_turn(now) else None
 
 
@@ -108,7 +109,10 @@ def newyear_card(img: Image.Image, v: NewYearView, box, s: float) -> None:
                    stroke_width=round(4 * s), stroke_fill=NIGHT)
         home = region.current().home
         place = f", {home.city}" if home else ""
-        _banner(d, f"Hello, {v.year}! Then off to bed!" if v.party == "early" else f"Welcome to {v.year}{place}!", (x0, y0, x1, y1), s)
+        text = f"Welcome to {v.year}{place}!"
+        if v.party == "early":
+            text = "Time to go to sleep!" if v.bedtime else f"Hello, {v.year}! Then off to bed!"
+        _banner(d, text, (x0, y0, x1, y1), s)
         return
 
     f = _font(BOLD, round(15 * s))

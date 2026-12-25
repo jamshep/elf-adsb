@@ -5,7 +5,7 @@ import pytest
 
 from ticker.dashboard import render_dashboard
 from ticker.midnight import EVERY, TURN_S
-from ticker.newyear import EVERYWHERE, PARTY_MIN, _left, itinerary, newyear_turn, newyear_view
+from ticker.newyear import EVERYWHERE, MIDNIGHT_MIN, _left, itinerary, newyear_turn, newyear_view
 from ticker.preview import synthetic_boeing, synthetic_chinook, synthetic_rows
 from ticker.render import FLAGS, load_profiles
 
@@ -52,7 +52,7 @@ def test_holds_the_spot_at_midnight_then_takes_turns():
         return sum(bool(newyear_turn(t + dt.timedelta(seconds=i * TURN_S))) for i in range(EVERY))
 
     assert turns(0) == EVERY
-    assert turns(PARTY_MIN) == 1
+    assert turns(MIDNIGHT_MIN) == 1
 
 
 def test_bedtime_starts_at_7pm():
@@ -60,14 +60,14 @@ def test_bedtime_starts_at_7pm():
     assert newyear_view(dt.datetime(2026, 12, 31, 19, tzinfo=SEATTLE)).bedtime
 
 
-@pytest.mark.parametrize("hour, minute, party", [(16, 0, "london"), (18, 45, "early")])
-def test_parties_hold_the_spot_for_ten_minutes(hour, minute, party):
+@pytest.mark.parametrize("hour, minute, length, party", [(16, 0, 45, "london"), (18, 45, 60, "early")])
+def test_parties_hold_the_spot_throughout(hour, minute, length, party):
     start = dt.datetime(2026, 12, 31, hour, minute, tzinfo=SEATTLE)
     before = newyear_view(start - dt.timedelta(seconds=1))
     assert before.party is None
-    for i in range(PARTY_MIN * 60 // TURN_S):
+    for i in range(length * 60 // TURN_S):
         assert newyear_turn(start + dt.timedelta(seconds=i * TURN_S)).party == party
-    assert newyear_view(start + dt.timedelta(minutes=PARTY_MIN)).party is None
+    assert newyear_view(start + dt.timedelta(minutes=length)).party is None
 
 
 def test_london_party_is_at_midnight_in_london_wherever_home_is():
