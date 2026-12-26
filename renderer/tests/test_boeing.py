@@ -131,3 +131,45 @@ def test_flag_only_for_planes_registered_abroad():
     assert describe({"hex": "789000"}).flag == "hk"
     assert describe({"hex": "aa8c9a"}).flag is None  # US
     assert describe({"hex": "f00000"}).flag is None  # ICAO temporary block
+
+
+def _heatmap_file(path, slices):
+    """slices: [(t_ms, [(hex, lat, lon, alt_25ft, gs_10kt), ...]), ...]"""
+    def rec(*v):
+        return struct.pack("<iiihh", *v)
+
+    body = rec(0, 0, 0, 0, 0) * heatmap.INDEX_RECORDS
+    for t_ms, positions in slices:
+        lo = t_ms & 0xFFFFFFFF
+        body += rec(heatmap.TIMESTAMP, t_ms >> 32, lo - (1 << 32) if lo >= 1 << 31 else lo, 0, 0)
+        for p in positions:
+            body += rec(*p)
+    path.write_bytes(gzip.compress(body))
+    return path
+
+
+def test_heatmap_snapshots_drop_old_heading_after_a_gap_and_keep_the_last_slice(tmp_path):
+    t0 = 1_795_000_000_000
+    path = _heatmap_file(tmp_path / "00.bin.ttf", [
+        (t0, [(0xABCDEF, 47_500_000, -122_300_000, 160, 2000)]),
+        (t0 + 15_000, [(0xABCDEF, 47_510_000, -122_300_000, 160, 2000)]),  # heading north
+        (t0 + 600_000, [(0xABCDEF, 47_400_000, -122_300_000, 160, 2000)]),  # back 10 min later
+        (t0 + 615_000, [(0x123456, 47_000_000, -122_000_000, 160, 2000)]),  # the final slice
+    ])
+    snaps = list(heatmap.snapshots([path]))
+    back = next(a for s in snaps for a in s["aircraft"] if a["hex"] == "abcdef" and a["lat"] == 47.4)
+    assert "track" not in back  # not the heading from 10 minutes ago
+    assert any(a["hex"] == "123456" for a in snaps[-1]["aircraft"])
+
+
+def test_same_airframe_next_day_counts_again():
+    w = BoeingWatch(47.5, -122.3)
+    day = 86400
+    boe = {"hex": "abcdef", "flight": "BOE003", "lat": 47.5, "lon": -122.3, "alt_baro": 9000, "seen_pos": 0}
+    for t in (0, 5, 10):
+        w.update({"now": t, "aircraft": [boe]})
+    for t in (day, day + 5):
+        w.update({"now": t, "aircraft": [boe]})
+    assert w.count_since(0) == 1 and w.count_since(day - 1) == 1  # one airframe, seen today too
+    w.update({"now": day + 600, "aircraft": [boe]})
+    assert w.near_today["abcdef"] == day  # still the same visit

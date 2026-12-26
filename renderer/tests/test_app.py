@@ -113,9 +113,56 @@ def test_routes_get_the_aircraft(live):
 
 
 def test_healthz_ok_after_ingest(client, live):
-    live.ingest(snapshot())
+    import time
+
+    snap = snapshot()
+    snap["now"] = time.time()
+    live.ingest(snap)
     r = client.get("/healthz")
     assert r.status_code == 200 and r.json()["ok"]
+
+
+def test_old_snapshot_is_unhealthy_and_says_so(client, live):
+    import time
+
+    snap = snapshot()
+    snap["now"] = time.time() - 86400  # readsb stopped; its last aircraft.json is still served
+    live.ingest(snap)
+    r = client.get("/healthz")
+    assert r.status_code == 503 and r.json()["last_snapshot_age_s"] > 86000
+    stale = live.image("lcd_7in").body
+    snap["now"] = time.time()
+    live.ingest(snap)
+    assert live.image("lcd_7in").body != stale  # the stale footer is gone
+
+
+def test_poller_skips_unchanged_and_malformed_snapshots(live, monkeypatch):
+    import threading
+
+    import httpx
+
+    from ticker import app as app_mod
+
+    base = snapshot()
+    replies = [base, base, {"now": base["now"] + 5}, [], dict(base, now=base["now"] - 5),
+               dict(base, now=base["now"] + 10)]
+    ingested = []
+    monkeypatch.setattr(live, "ingest", lambda s: (ingested.append(s["now"]),
+                                                    setattr(live, "scene", type("S", (), {"now": s["now"]}))))
+    stop = threading.Event()
+
+    def handler(request):
+        if not replies:
+            stop.set()
+            return httpx.Response(200, json=base)
+        return httpx.Response(200, json=replies.pop(0))
+
+    real_client = httpx.Client
+    monkeypatch.setattr(app_mod.httpx, "Client",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(stop, "wait", lambda timeout=None: None)
+    app_mod._poll(live, "http://feed/aircraft.json", 5, stop)
+    assert ingested == [base["now"], base["now"] + 10]
 
 
 def test_old_passes_pruned(live):
@@ -157,21 +204,74 @@ def test_boeing_card_and_footer():
     assert live.image("lcd_wide") is not None
 
 
-def test_train_saves_and_sets_a_model(tmp_path, live):
-    import threading
+class _Loops:
+    """A stop event for _train that lets it run n loops."""
+
+    def __init__(self, n=1):
+        self.n = n
+
+    def is_set(self):
+        return self.n <= 0
+
+    def wait(self, timeout=None):
+        self.n -= 1
+
+
+def _saved_model(path, station=STATION):
+    from ticker.predict import ArrivalModel
+
+    m = ArrivalModel(*station)
+    m.cells = {"1,2,3,0": (10, 8, 120.0)}
+    m.save(path)
+    return path
+
+
+def test_train_without_heatmaps_uses_straight_line_only(tmp_path, live):
+    from ticker.app import _train
+
+    _train(live, tmp_path / "globe_history", 3, tmp_path, _Loops())
+    assert not (tmp_path / "arrival_model_5km_10000ft.json").exists()  # nothing to save
+    assert live.up_next[(5, 10000)].model.cells == {}
+
+
+def test_train_keeps_a_good_model_when_heatmaps_are_missing(tmp_path, live):
+    import os
 
     from ticker.app import _train
 
-    class OneLoop(threading.Event):
-        def is_set(self):
-            return getattr(self, "looped", False)
+    path = _saved_model(tmp_path / "arrival_model_5km_10000ft.json")
+    os.utime(path, (0, 0))  # old: due for retraining
+    _train(live, tmp_path / "globe_history", 3, tmp_path, _Loops())
+    assert live.up_next[(5, 10000)].model.cells  # still the trained one
+    assert path.read_text() and "1,2,3,0" in path.read_text()
 
-        def wait(self, timeout=None):
-            self.looped = True
 
-    _train(live, tmp_path / "globe_history", 3, tmp_path, OneLoop())
-    assert (tmp_path / "arrival_model_5km_10000ft.json").exists()
-    assert (5, 10000) in live.up_next
+def test_train_recovers_from_a_corrupt_model_file(tmp_path, live):
+    from ticker.app import _train
+
+    (tmp_path / "arrival_model_5km_10000ft.json").write_text("{not json")
+    _train(live, tmp_path / "globe_history", 3, tmp_path, _Loops())
+    assert (5, 10000) in live.up_next  # didn't stall on the bad file
+
+
+def test_train_ignores_another_stations_model(tmp_path, live):
+    from ticker.app import _train
+
+    _saved_model(tmp_path / "arrival_model_5km_10000ft.json", station=(40.0, -100.0))
+    _train(live, tmp_path / "globe_history", 3, tmp_path, _Loops())
+    assert live.up_next[(5, 10000)].model.lat == STATION[0]
+
+
+def test_train_doesnt_reset_up_next_for_an_unchanged_file(tmp_path, live):
+    from ticker.app import _train
+
+    _saved_model(tmp_path / "arrival_model_5km_10000ft.json")
+    loads = []
+    orig = live.set_model
+    live.set_model = lambda m: (loads.append(m), orig(m))
+    _train(live, tmp_path / "globe_history", 3, tmp_path, _Loops(3))  # three hourly loops
+    # Loaded once: a new UpNext every hour would drop the planes on screen.
+    assert len(loads) == 1 and live.up_next[(5, 10000)].model.cells
 
 
 def test_rows_carry_their_recent_path(live):

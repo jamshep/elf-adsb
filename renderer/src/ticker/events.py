@@ -187,12 +187,13 @@ class SpotWatch:
     LINGER_S = 60  # keep the card up briefly after it leaves, so it doesn't flicker
     OVERHEAD_LINGER_S = 90
     TRAIL_S = 3 * 3600
+    REVISIT_S = 3 * 3600  # back near after this long: a new visit, counted again
 
     def __init__(self, lat: float, lon: float):
         self.lat, self.lon = lat, lon
         self.flights: dict[str, SpotFlight] = {}
         self.now = 0.0
-        self.near_today: dict[str, float] = {}  # hex -> first time within NEAR_NM
+        self.near_today: dict[str, float] = {}  # hex -> start of its latest visit within NEAR_NM
 
     def update(self, snapshot: dict) -> None:
         now = snapshot["now"] / 1000 if snapshot["now"] > 1e11 else snapshot["now"]
@@ -212,8 +213,12 @@ class SpotWatch:
                 f.trail.append((t, a["lat"], a["lon"]))
             f.trail = [p for p in f.trail if p[0] >= t - self.TRAIL_S]
             if d <= self.NEAR_NM:
+                # A new visit (gone for REVISIT_S) counts again, e.g. the same test
+                # airframe the next day; startup's reload keeps a visit in progress.
+                first = self.near_today.get(a["hex"])
+                if first is None or (t - f.last_near > self.REVISIT_S and t - first > self.REVISIT_S):
+                    self.near_today[a["hex"]] = t
                 f.last_near = t
-                self.near_today.setdefault(a["hex"], t)
             alt = a.get("alt_baro")
             if (d * 1.852 <= self.OVERHEAD_KM and isinstance(alt, (int, float))
                     and alt <= self.OVERHEAD_CEILING_FT):
@@ -231,7 +236,7 @@ class SpotWatch:
         return min(live, key=lambda f: f.distance_nm) if live else None
 
     def count_since(self, t: float) -> int:
-        """Distinct Boeing test flights that came within NEAR_NM since t."""
+        """Distinct airframes whose latest visit within NEAR_NM began since t."""
         return sum(1 for first in self.near_today.values() if first >= t)
 
     def matches(self, aircraft: dict) -> bool:

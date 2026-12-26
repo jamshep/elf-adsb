@@ -120,6 +120,10 @@ services:
       - GLOBE_HISTORY=/globe_history # UP NEXT trains on the station's heatmaps
       - BACKUP_DIR=/backup # daily copy of ticker.sqlite for the nightly NAS pull
       - DASHBOARD_MAP=${DASHBOARD_MAP:-} # all | one; empty uses profiles.toml (all)
+      - ROUTES=${ROUTES:-on} # on | adsbdb | off
+      - HISTORY=${HISTORY:-on} # on | off
+      - POLL_S=${POLL_S:-5}
+      - TRAIN_DAYS=${TRAIN_DAYS:-14}
       # Your region: airports and the map (renderer/src/ticker/region.py)
       - HOME_AIRPORT=${HOME_AIRPORT:-}
       - OTHER_AIRPORTS=${OTHER_AIRPORTS:-}

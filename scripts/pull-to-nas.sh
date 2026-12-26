@@ -54,6 +54,7 @@ Nice=10
 IOSchedulingClass=idle
 EOF
   # 03:40, after the Pi's 03:00-ish heatmap rollover and clear of its 04:00 reboot window.
+  # In this machine's timezone, so keep it the same as the Pi's (FEEDER_TZ).
   cat > "/etc/systemd/system/$UNIT.timer" <<EOF
 # Written by plane-ticker scripts/pull-to-nas.sh install
 [Unit]
@@ -123,6 +124,22 @@ pull ultrafeeder/graphs1090 graphs1090
 # into data/renderer-backup/ after 03:00 each day (ticker.store, BACKUP_DIR).
 pull renderer-backup renderer
 
+# The renderer writes that copy just after 03:00, so one older than 26 h means
+# today's never came (renderer down, BACKUP_DIR unset, a full card...). Push
+# what there is anyway, then fail, so the timer's status shows it.
+problems=()
+copy=$MIRROR/renderer/ticker.sqlite
+if [[ ! -f $copy ]]; then
+  problems+=("no renderer history copy at $copy")
+else
+  age_h=$(( ($(date +%s) - $(stat -c %Y "$copy")) / 3600 ))
+  (( age_h < 26 )) || problems+=("renderer history copy is ${age_h} h old: today's wasn't written")
+  if command -v sqlite3 >/dev/null; then
+    check=$(sqlite3 -readonly "$copy" 'PRAGMA quick_check' 2>&1 || true)
+    [[ $check == ok ]] || problems+=("renderer history copy fails quick_check: $check")
+  fi
+fi
+
 # --- Push to the NAS ------------------------------------------------------------
 # An rclone remote named "nas", defined in the environment (readable only by
 # this process and root), so the password is never on a command line or on disk
@@ -142,4 +159,8 @@ for dir in globe_history graphs1090 renderer; do
       --stats-one-line --stats 0 --stats-log-level NOTICE
   fi
 done
+if (( ${#problems[@]} )); then
+  printf 'ERROR  %s\n' "${problems[@]}" >&2
+  exit 1
+fi
 echo "==> Done"

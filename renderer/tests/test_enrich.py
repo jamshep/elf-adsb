@@ -108,3 +108,61 @@ def test_chain_falls_back_only_on_a_miss(tmp_path):
 def test_chain_without_adsbim_is_adsbdb():
     fallback = FakeAdsbdb()
     assert RouteChain(None, fallback).route("ASA1").stops[0].code == "LAX"
+
+
+def failing_adsbim(tmp_path, reply):
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: reply))
+    return AdsbIm(tmp_path / "r.sqlite", client=client, start=False)
+
+
+def test_chain_uses_adsbdb_while_adsbim_is_down(tmp_path):
+    a = failing_adsbim(tmp_path, httpx.Response(503))
+    fallback = FakeAdsbdb()
+    chain = RouteChain(a, fallback)
+    assert chain.route("ASA301") is None  # pending, adsb.im not known to be down yet
+    a.attempt()
+    assert a.failing
+    assert chain.route("ASA301").stops[0].code == "LAX"
+    assert a.lookup("ASA301") == ("pending", None)  # still queued for when adsb.im is back
+
+
+def test_malformed_adsbim_reply_is_an_error_not_a_miss(tmp_path):
+    a = failing_adsbim(tmp_path, httpx.Response(200, json={"error": "overloaded"}))
+    a.lookup("ASA301")
+    a.attempt()
+    assert a.failing and a.lookup("ASA301") == ("pending", None)  # no cached miss
+
+
+def test_background_fallback_doesnt_block_the_caller(tmp_path):
+    import threading
+
+    release = threading.Event()
+
+    class SlowAdsbdb(FakeAdsbdb):
+        def route(self, callsign, aircraft=None):
+            release.wait(5)
+            return super().route(callsign)
+
+    chain = RouteChain(None, SlowAdsbdb(), background=True)
+    assert chain.route("N123AB") is None  # answered at once; the lookup runs on the worker
+    release.set()
+    for _ in range(100):
+        if (r := chain.route("N123AB")) is not None:
+            break
+        threading.Event().wait(0.01)
+    assert r.stops[0].code == "LAX"
+
+
+def test_fallback_errors_dont_escape():
+    class Broken:
+        def route(self, callsign, aircraft=None):
+            raise ValueError("not JSON")
+
+    assert RouteChain(None, Broken()).route("N123AB") is None
+
+
+def test_partial_stop_coordinates_dont_crash_the_check():
+    from ticker.routes import Stop, check
+
+    route = Route(airline=None, stops=(Stop("SEA", "Seattle", 47.45, None), Stop("HNL", "Honolulu", 21.3, -157.9)))
+    check(route, {"lat": 47.6, "lon": -122.3, "alt_baro": 4000, "baro_rate": -800})

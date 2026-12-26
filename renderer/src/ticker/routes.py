@@ -77,7 +77,8 @@ def _localize(stops: tuple[Stop, ...]) -> tuple[Stop, ...]:
 def _check(route: Route | None, aircraft: dict, light: bool) -> RouteView | None:
     lat, lon = aircraft.get("lat"), aircraft.get("lon")
     stops = route.stops if route else ()
-    if stops and lat is not None and all(s.lat is not None for s in stops):
+    if (stops and lat is not None and lon is not None
+            and all(s.lat is not None and s.lon is not None for s in stops)):
         alt, vert = aircraft.get("alt_baro"), aircraft.get("baro_rate", aircraft.get("geom_rate"))
         low = isinstance(alt, (int, float)) and alt <= LOW_FT and vert is not None
         best = None
@@ -130,7 +131,7 @@ def _near_home(aircraft: dict) -> RouteView | None:
     """
     alt, vert = aircraft.get("alt_baro"), aircraft.get("baro_rate", aircraft.get("geom_rate"))
     lat, lon = aircraft.get("lat"), aircraft.get("lon")
-    if not isinstance(alt, (int, float)) or vert is None or lat is None or alt > LOW_FT:
+    if not isinstance(alt, (int, float)) or vert is None or lat is None or lon is None or alt > LOW_FT:
         return None
     ap = region.current().home
     if ap is None or distance_nm(ap.lat, ap.lon, lat, lon) > NEAR_HOME_NM:
