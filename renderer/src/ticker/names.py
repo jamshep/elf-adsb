@@ -166,13 +166,13 @@ def describe(aircraft: dict, route: Route | None = None, *, alt_ft: int | None =
         vert_fpm=int(vert) if isinstance(vert, (int, float)) else None,
         distance_km=dist,
         bearing_deg=bearing,
-        flag=_flag_for(aircraft["hex"]),
+        flag=_flag_for(aircraft["hex"], aircraft.get("r")),
         reg=(aircraft.get("r") or "").strip() or None,
     )
 
 
-def _flag_for(hex_: str) -> str | None:
-    code = country_code(hex_)
+def _flag_for(hex_: str, reg: str | None) -> str | None:
+    code = country_code(hex_, reg)
     return None if code in (None, "us") else code
 
 

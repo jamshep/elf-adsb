@@ -623,7 +623,7 @@ def boeing_view(flight, station: tuple[float, float], now: float, today: int,
     k = math.cos(math.radians(lat0)) * 60
     trail = tuple(((lon - lon0) * k, (lat - lat0) * 60) for _, lat, lon in flight.trail)
     row = describe(flight.aircraft, station=station)
-    return BoeingView(row, flight.callsign, country(flight.hex), trail, now <= flight.overhead_until,
+    return BoeingView(row, flight.callsign, country(flight.hex, row.reg), trail, now <= flight.overhead_until,
                       now - flight.first_seen, today, station, kind)
 
 
