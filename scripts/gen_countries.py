@@ -18,8 +18,6 @@ OUT = Path(__file__).resolve().parents[1] / "renderer/src/ticker/countries.py"
 ROW = re.compile(r'start:\s*0x([0-9A-Fa-f]+),\s*end:\s*0x([0-9A-Fa-f]+),\s*country:\s*"([^"]+)"'
                  r'(?:,\s*country_code:\s*"([a-z]*)")?')
 
-CODE_FIXES = {"Cook Islands": "ck"}  # flags.js says "sk", which is Slovakia
-
 HEADER = '''"""Which country an aircraft is registered in, from its ICAO 24-bit address.
 
 Each state gets address blocks (ICAO Annex 10 Vol III, chapter 9 appendix), and
@@ -88,7 +86,7 @@ def country_code(hex_: str, reg: str | None = None) -> str | None:
 
 def main() -> None:
     rows = ROW.findall(Path(sys.argv[1]).read_text())
-    body = "\n".join(f"    (0x{a.upper()}, 0x{b.upper()}, {c!r}, {CODE_FIXES.get(c, cc)!r})," for a, b, c, cc in rows)
+    body = "\n".join(f"    (0x{a.upper()}, 0x{b.upper()}, {c!r}, {cc!r})," for a, b, c, cc in rows)
     OUT.write_text(HEADER + body + "\n]" + FOOTER)
     print(f"{len(rows)} blocks -> {OUT}")
 
