@@ -231,7 +231,7 @@ def synthetic_rows() -> list[TickerRow]:
         a({"hex": "ae1460", "r": "04-4128", "t": "C17", "category": "A5", "dbFlags": 1,
            "alt_baro": 8900, "gs": 240, "track": 165, "baro_rate": -900,
            "lat": 47.612, "lon": -122.318}, seen=5),
-        a({"hex": "780a3c", "flight": "CPA873", "t": "B77W", "category": "A5", "alt_baro": 9875,
+        a({"hex": "780a3c", "flight": "CPA873", "r": "B-KQJ", "t": "B77W", "category": "A5", "alt_baro": 9875,
            "gs": 280, "track": 160, "baro_rate": -1200, "lat": 47.63, "lon": -122.31},
           Route.of("Cathay Pacific", ("HKG", "Hong Kong"), ("YVR", "Vancouver"), ("LAX", "Los Angeles")), seen=95),
         a({"hex": "a4f2e1", "flight": "N401LF", "r": "N401LF", "t": "EC35", "category": "A7",
