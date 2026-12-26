@@ -16,6 +16,8 @@ from ticker.render import FLAGS
     ("7824c8", "B-304A", "China", "cn"),
     ("7824c8", None, "China", "cn"),
     ("899125", "B-16783", "Taiwan", "tw"),
+    ("901000", None, "Cook Islands", "ck"),
+    ("505800", None, "Slovakia", "sk"),
     ("a00001", "B-LRL", "United States", "us"),  # a registration can't override another country's block
 ])
 def test_registration_settles_hong_kong_and_macau(hex_, reg, name, code):

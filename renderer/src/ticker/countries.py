@@ -200,7 +200,7 @@ BLOCKS: list[tuple[int, int, str, str]] = [
     (0x899000, 0x8997FF, 'Taiwan', 'tw'),
     (0x8A0000, 0x8A7FFF, 'Indonesia', 'id'),
     (0x900000, 0x9007FF, 'Marshall Islands', 'mh'),
-    (0x901000, 0x9017FF, 'Cook Islands', 'sk'),
+    (0x901000, 0x9017FF, 'Cook Islands', 'ck'),
     (0x902000, 0x9027FF, 'Samoa', 'ws'),
     (0xA00000, 0xAFFFFF, 'United States', 'us'),
     (0xC00000, 0xC3FFFF, 'Canada', 'ca'),
