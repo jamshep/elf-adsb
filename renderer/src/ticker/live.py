@@ -45,6 +45,7 @@ JUST_PASSED_S = 300  # planes overhead this recently aren't "up next"
 FLUSH_S = 300  # how often passes go to SQLite
 FLUSH_OVERLAP_S = 60  # re-save passes touched just before the last flush
 TRAIL_S = 300  # how much of each plane's recent path the map shows
+STALE_S = 60  # a snapshot older than this (by the wall clock) means the feed has stalled
 
 ImageFormat = Literal["png", "jpeg"]
 Zone = tuple[float, int]  # (radius km, ceiling ft)
@@ -89,8 +90,8 @@ class Live:
         self.up_next: dict[Zone, UpNext] = {}
         self.max_rows = max(p.rows for p in profiles.values())
         self.scene: Scene | None = None
-        self.last_ingest: float | None = None  # wall clock, for /healthz
-        self._images: dict[tuple[str, ImageFormat], tuple[int, Image]] = {}
+        self.last_ingest: float | None = None  # wall clock of the last ingest
+        self._images: dict[tuple[str, ImageFormat], tuple[tuple[int, bool], Image]] = {}
         self._render_lock = threading.Lock()
         self._paths: dict[str, deque[tuple[float, float, float]]] = {}  # hex -> (t, lat, lon)
         self.store = store
@@ -185,19 +186,33 @@ class Live:
                 self.backup_if_due()
         return self.scene
 
+    def snapshot_age(self, at: float | None = None) -> float | None:
+        """Seconds between the current scene's snapshot time and `at` (default: now)."""
+        if self.scene is None:
+            return None
+        return (time.time() if at is None else at) - self.scene.now
+
     def image(self, profile_name: str, fmt: ImageFormat = "png") -> Image | None:
-        """The profile's image for the current scene, or None before the first snapshot."""
+        """The profile's image for the current scene, or None before the first snapshot.
+
+        When the feed has stalled (the scene is more than STALE_S old), the same
+        scene is drawn with a footer that says so, instead of passing off old
+        planes as current.
+        """
         scene, profile = self.scene, self.profiles[profile_name]
         if scene is None:
             return None
         key = (profile_name, fmt)
+        stale = self.snapshot_age() > STALE_S
         with self._render_lock:  # one render per profile per scene, however many displays ask
             cached = self._images.get(key)
-            if cached and cached[0] == scene.seq:
+            if cached and cached[0] == (scene.seq, stale):
                 return cached[1]
             z = zone(profile)
             now = dt.datetime.fromtimestamp(scene.now, self.tz)
-            img = render(scene.rows[z][: profile.rows], now, profile, scene.footers[z],
+            footer = (f"No new plane data since {now.hour % 12 or 12}:{now.minute:02d}"
+                      if stale else scene.footers[z])
+            img = render(scene.rows[z][: profile.rows], now, profile, footer,
                          scene.upcoming.get(z, []), scene.special, self.station)
             buf = io.BytesIO()
             if fmt == "jpeg":
@@ -208,7 +223,7 @@ class Live:
             # Same bytes, same ETag: a display that sends If-None-Match gets a 304
             # while nothing visible has changed.
             out = Image(body, f'"{hashlib.sha1(body).hexdigest()[:16]}"', f"image/{fmt}")
-            self._images[key] = (scene.seq, out)
+            self._images[key] = ((scene.seq, stale), out)
             return out
 
     def overhead(self, profile_name: str) -> tuple[list[TickerRow], list[TickerRow]]:

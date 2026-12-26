@@ -2,7 +2,8 @@
 
 RouteChain is what Live uses: adsb.im first; adsbdb only when adsb.im has no
 route for the callsign (not while an adsb.im lookup is still pending, so a
-stale adsbdb route never flashes up for half a minute).
+stale adsbdb route never flashes up for half a minute), or while adsb.im's
+requests are failing.
 
 adsbdb:
 
@@ -35,6 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import sqlite3
 import threading
 import time
@@ -152,7 +154,10 @@ class AdsbIm:
         self._last_request = time.time()
         r = self.client.post(self.URL, json={"planes": planes})
         r.raise_for_status()
-        answers = {a["callsign"]: a for a in r.json() if isinstance(a, dict) and a.get("callsign")}
+        data = r.json()
+        if not isinstance(data, list):  # e.g. {"error": "overloaded"}: retry, don't cache misses
+            raise TypeError(f"unexpected adsb.im reply: {str(data)[:100]}")
+        answers = {a["callsign"]: a for a in data if isinstance(a, dict) and a.get("callsign")}
         now = time.time()
         rows = []
         for cs in batch:
@@ -187,6 +192,23 @@ class AdsbIm:
         if new:
             self._wake.set()
 
+    @property
+    def failing(self) -> bool:
+        """Whether the last request failed (RouteChain then asks adsbdb meanwhile)."""
+        return self._failures > 0
+
+    def attempt(self) -> None:
+        """flush_once(), counting failures for the backoff. Never raises."""
+        try:
+            n = self.flush_once()
+            self._failures = 0
+            log.info("adsb.im answered %d callsign(s)", n)
+        except Exception as e:  # keep the queue; try again after a backoff
+            self._failures += 1
+            self._last_request = time.time()
+            self._wake.set()
+            log.warning("adsb.im route lookup failed (%d in a row): %s", self._failures, e)
+
     def _worker(self) -> None:
         while True:
             self._wake.wait()
@@ -197,15 +219,7 @@ class AdsbIm:
             if wait > 0:
                 time.sleep(wait)  # let more callsigns join the batch
             self._wake.clear()
-            try:
-                n = self.flush_once()
-                self._failures = 0
-                log.info("adsb.im answered %d callsign(s)", n)
-            except Exception as e:  # keep the queue; try again after a backoff
-                self._failures += 1
-                self._last_request = time.time()
-                self._wake.set()
-                log.warning("adsb.im route lookup failed (%d in a row): %s", self._failures, e)
+            self.attempt()
             with self._lock:
                 if self._queue:
                     self._wake.set()
@@ -218,14 +232,25 @@ def _adsbim_route(body: dict) -> Route:
 
 
 class RouteChain:
-    """adsb.im first; adsbdb when adsb.im has no route for the callsign."""
+    """adsb.im first; adsbdb when adsb.im has no route for the callsign, or is failing.
+
+    With background=True (the live renderer), adsbdb is asked from a worker
+    thread, so a slow adsbdb never holds up the poller: route() answers from
+    memory and the route appears on a later poll.
+    """
 
     RETRY_MISS_S = 600  # adsbdb errors and misses look alike; ask again after this
     MAX_MEMO = 5000
 
-    def __init__(self, primary: AdsbIm | None, fallback: Adsbdb | None):
+    def __init__(self, primary: AdsbIm | None, fallback: Adsbdb | None, background: bool = False):
         self.primary, self.fallback = primary, fallback
         self._memo: dict[str, tuple[Route | None, float]] = {}
+        self._lock = threading.Lock()
+        self._asked: set[str] = set()
+        self._todo: queue.Queue[str] | None = None
+        if background and fallback:
+            self._todo = queue.Queue()
+            threading.Thread(target=self._fallback_worker, name="adsbdb", daemon=True).start()
 
     def route(self, callsign: str | None, aircraft: dict | None = None) -> Route | None:
         if not callsign:
@@ -234,7 +259,7 @@ class RouteChain:
             status, route = self.primary.lookup(callsign, aircraft)
             if status == "hit":
                 return route
-            if status in ("pending", "implausible"):
+            if status == "implausible" or (status == "pending" and not self.primary.failing):
                 return None
         if not self.fallback:
             return None
@@ -243,6 +268,26 @@ class RouteChain:
         memo = self._memo.get(callsign)
         if memo and (memo[0] is not None or time.time() - memo[1] < self.RETRY_MISS_S):
             return memo[0]
-        route = self.fallback.route(callsign)
+        if self._todo is None:
+            return self._ask_fallback(callsign)
+        with self._lock:
+            if callsign not in self._asked:
+                self._asked.add(callsign)
+                self._todo.put(callsign)
+        return None
+
+    def _ask_fallback(self, callsign: str) -> Route | None:
+        try:
+            route = self.fallback.route(callsign)
+        except Exception as e:  # e.g. a reply that isn't JSON: no route this time
+            log.warning("adsbdb lookup for %s failed: %s", callsign, e)
+            route = None
         self._memo[callsign] = (route, time.time())
         return route
+
+    def _fallback_worker(self) -> None:
+        while True:
+            callsign = self._todo.get()
+            self._ask_fallback(callsign)
+            with self._lock:
+                self._asked.discard(callsign)

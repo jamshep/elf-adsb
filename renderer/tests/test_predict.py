@@ -47,3 +47,22 @@ def test_up_next_survives_a_missing_snapshot_and_counts_down():
     [first] = un.update(snap(5, {**a, "lat": LAT + 0.0975}))
     gone = un.update(snap(10, {**a, "track": 90}))  # one odd snapshot: still listed
     assert [u.hex for u in gone] == ["abc"] and gone[0].eta_s < first.eta_s
+
+
+def test_a_repeated_position_counts_once():
+    # Heatmap replay repeats a position (seen_pos growing) until a newer one arrives.
+    # One sighting that never came overhead must not make its cell "known", or
+    # it would hide the straight-line prediction there.
+    a = plane("abc", LAT + 0.10, LON, 180)
+    snaps = [snap(t, {**a, "seen_pos": t}) for t in (0, 15, 30, 45)]
+    snaps.append(snap(2000, plane("zzz", LAT + 1, LON + 1, 0)))  # the data runs on past the horizon
+    m = ArrivalModel(*STATION).train(snaps)
+    assert sum(n for n, _, _ in m.cells.values()) == 1
+    [u] = m.upcoming(snap(0, plane("new", LAT + 0.10, LON, 180)))
+    assert u.how == "straight"
+
+
+def test_no_negatives_from_the_end_of_the_data():
+    # A plane still inbound when the recording stops: we don't know it missed.
+    m = ArrivalModel(*STATION).train([snap(t, plane("abc", LAT + 0.10, LON + 0.2, 180)) for t in (0, 15)])
+    assert m.cells == {}

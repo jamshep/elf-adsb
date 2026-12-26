@@ -42,14 +42,13 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
-from ticker.live import ImageFormat, Live
+from ticker.live import STALE_S, ImageFormat, Live
 from ticker.render import RENDERER_DIR, load_profiles
 from ticker.store import Store
 
 log = logging.getLogger("ticker")
 
 DEFAULT_PROFILE = "lcd_7in"
-STALE_S = 60  # /healthz fails when the last good snapshot is older than this
 RETRAIN_S = 20 * 3600  # UP NEXT models retrain about daily
 USER_AGENT = "plane-ticker/0.1 (hobby ADS-B kids' display)"
 
@@ -120,11 +119,13 @@ def create_app(live: Live | None = None, poll: bool = True) -> FastAPI:
 
     @app.get("/healthz")
     def healthz(response: Response):
-        age = None if live.last_ingest is None else round(time.time() - live.last_ingest, 1)
+        # Judged by the snapshot's own time, so a feed that keeps answering 200
+        # with the same old aircraft.json (readsb stopped) still goes red.
+        age = live.snapshot_age()
         ok = age is not None and age <= STALE_S
         if not ok:
             response.status_code = 503
-        return {"ok": ok, "last_snapshot_age_s": age}
+        return {"ok": ok, "last_snapshot_age_s": None if age is None else round(age, 1)}
 
     @app.get("/", response_class=HTMLResponse)
     def index():
@@ -143,19 +144,20 @@ def _live_from_env() -> Live:
     from ticker import region
     from ticker.preview import settings, station
 
-    region.use(region.from_env(settings()))
+    env = settings()  # the environment, then the repo's .env (when run outside compose)
+    region.use(region.from_env(env))
     lat, lon = station()
     routes = None
     mode = os.environ.get("ROUTES", "on")
     if mode != "off":
         from ticker.enrich import AdsbIm, Adsbdb, RouteChain
 
-        # check_same_thread is off because the poller thread does the lookups
+        # check_same_thread is off: it's opened here and used from RouteChain's worker
         adsbdb = Adsbdb(_cache_dir() / "adsbdb.sqlite", check_same_thread=False)
         adsbim = None if mode == "adsbdb" else AdsbIm(
             _cache_dir() / "routes.sqlite", contact=os.environ.get("ADSBIM_CONTACT") or None)
-        routes = RouteChain(adsbim, adsbdb)
-    tz = ZoneInfo(os.environ.get("FEEDER_TZ", "America/Los_Angeles"))
+        routes = RouteChain(adsbim, adsbdb, background=True)
+    tz = ZoneInfo(env.get("FEEDER_TZ") or "America/Los_Angeles")
     store = (Store(_cache_dir() / "ticker.sqlite", backup_dir=os.environ.get("BACKUP_DIR") or None)
              if os.environ.get("HISTORY", "on") != "off" else None)
     profiles = load_profiles(map_planes=os.environ.get("DASHBOARD_MAP") or None)
@@ -181,18 +183,41 @@ def _train(live: Live, history: Path, days: int, cache: Path, stop: threading.Ev
 
     spawn = multiprocessing.get_context("spawn")
     lat, lon = live.station
+    loaded: dict[Path, float] = {}  # model file -> mtime of the copy in use
     while not stop.is_set():
         for radius, ceiling in sorted(live.prediction_zones()):
             path = cache / f"arrival_model_{radius:g}km_{ceiling}ft.json"
             try:
-                fresh = path.exists() and time.time() - path.stat().st_mtime < RETRAIN_S
-                if path.exists() and (fresh or (radius, ceiling) not in live.up_next):
-                    live.set_model(ArrivalModel.load(path))
-                if fresh:
+                mtime = path.stat().st_mtime if path.exists() else None
+                if mtime is not None and loaded.get(path) != mtime:
+                    # Only a new file replaces the model: a new UpNext would drop
+                    # the planes on screen and their smoothed ETAs.
+                    try:
+                        model = ArrivalModel.load(path)
+                    except (OSError, ValueError, KeyError, TypeError) as e:
+                        log.warning("UP NEXT model %s unreadable (%s); retraining", path, e)
+                        mtime = None
+                    else:
+                        if (model.lat, model.lon) != (lat, lon):
+                            log.info("UP NEXT model %s is for another station; retraining", path)
+                            mtime = None
+                        else:
+                            live.set_model(model)
+                            loaded[path] = mtime
+                if mtime is not None and time.time() - mtime < RETRAIN_S:
                     continue
                 today = dt.datetime.now(dt.UTC).date()
                 files = [f for i in range(days, -1, -1)
                          for f in day_files(history, str(today - dt.timedelta(days=i)))]
+                if not files:
+                    # A new station, or a wrong mount. Keep any model there is (never
+                    # overwrite it with an empty one); with none, an untrained model
+                    # still gives the straight-line predictions.
+                    log.warning("no heatmaps under %s for the last %d days; UP NEXT not trained",
+                                history, days)
+                    if (radius, ceiling) not in live.up_next:
+                        live.set_model(ArrivalModel(lat, lon, radius, ceiling))
+                    continue
                 t0 = time.time()
                 child = spawn.Process(target=_train_to_file, name="trainer",
                                       args=(lat, lon, radius, ceiling, files, path))
@@ -202,6 +227,7 @@ def _train(live: Live, history: Path, days: int, cache: Path, stop: threading.Ev
                     raise RuntimeError(f"trainer exited with {child.exitcode}")
                 model = ArrivalModel.load(path)
                 live.set_model(model)
+                loaded[path] = path.stat().st_mtime
                 log.info("trained UP NEXT for %gkm/%dft on %d heatmap files in %.0fs (%d cells)",
                          radius, ceiling, len(files), time.time() - t0, len(model.cells))
             except Exception:
@@ -214,7 +240,10 @@ def _train_to_file(lat, lon, radius, ceiling, files: list[Path], path: Path) -> 
     from ticker.heatmap import snapshots
     from ticker.predict import ArrivalModel
 
-    os.nice(10)
+    try:
+        os.nice(10)
+    except OSError:  # some sandboxes refuse; training still works, just not niced
+        pass
     tmp = path.with_suffix(".tmp")
     ArrivalModel(lat, lon, radius, ceiling).train(snapshots(files)).save(tmp)
     os.replace(tmp, path)
@@ -227,9 +256,23 @@ def _poll(live: Live, url: str, every: float, stop: threading.Event) -> None:
             try:
                 r = client.get(url)
                 r.raise_for_status()
-                live.ingest(r.json())
+                snapshot = r.json()
+                if not _looks_like_snapshot(snapshot):
+                    raise ValueError("not an aircraft.json snapshot")
+                if live.scene is None or _snapshot_time(snapshot) > live.scene.now:
+                    live.ingest(snapshot)  # an unchanged (or older) snapshot is skipped
                 backoff = every
             except Exception as e:  # keep serving the last scene; /healthz goes red
                 log.warning("poll %s failed: %s", url, e)
                 backoff = min(backoff * 2, 60)
             stop.wait(backoff)
+
+
+def _snapshot_time(snapshot: dict) -> float:
+    now = float(snapshot["now"])
+    return now / 1000 if now > 1e11 else now  # adsb.lol sends milliseconds
+
+
+def _looks_like_snapshot(snapshot) -> bool:
+    return (isinstance(snapshot, dict) and isinstance(snapshot.get("now"), (int, float))
+            and isinstance(snapshot.get("aircraft", snapshot.get("ac")), list))

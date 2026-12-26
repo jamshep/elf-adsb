@@ -9,7 +9,10 @@ Format (readsb, worked out from the files): each NN.bin.ttf is a gzip of
 - hex == 0xe7f7c9d marks the start of a slice: the time in ms is (lat << 32) | lon.
 - lat >= 1 << 30 marks a callsign record: the last 8 bytes are the callsign.
 - Otherwise: hex (low 24 bits), lat * 1e6, lon * 1e6, alt / 25 ft, gs * 10 kt.
-  alt -123 is on the ground and -124 is unknown.
+  alt -123 is on the ground and -124 is unknown. The upper bits of hex flag
+  the position's source, not a different aircraft: in the station's files they
+  are always 0x28 << 24, on airframes (mostly US military) that are otherwise
+  heard by MLAT, so they're masked off and the positions join the same track.
 Each aircraft gets at most one position per 15 s slice. There's no track or
 vertical rate, so snapshots() derives both from consecutive positions.
 """
@@ -94,7 +97,11 @@ def snapshots(paths: Iterable[Path], step_s: float = 15, max_age_s: float = 60,
                         if isinstance(alt, int) and isinstance(prev[3], int) else None)
                 old_track = derived.get(h, (None, None))[0]
                 derived[h] = (track if track is not None else old_track, rate)
+            elif prev and t - prev[0] > 120:
+                derived.pop(h, None)  # back after a gap: its old heading says nothing now
             last[h] = (t, lat, lon, alt, gs)
+    if next_emit is not None:  # the positions after the last slice boundary
+        yield _snapshot(next_emit, last, derived, callsign, max_age_s, db)
 
 
 def _snapshot(now, last, derived, callsign, max_age_s, db) -> dict:

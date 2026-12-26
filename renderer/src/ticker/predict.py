@@ -69,15 +69,20 @@ class ArrivalModel:
                 and distance_nm(self.lat, self.lon, a["lat"], a["lon"]) * KM_PER_NM <= self.radius_km)
 
     def train(self, snapshots: Iterable[dict]) -> ArrivalModel:
-        tracks: dict[str, list[tuple[float, dict]]] = defaultdict(list)
+        # Snapshots repeat a position until a newer one arrives (heatmap replay
+        # carries it for up to a minute), so key each track by the position's
+        # own time: every observation counts once.
+        tracks: dict[str, dict[float, dict]] = defaultdict(dict)
+        end = None
         for snap in snapshots:
             now = snap["now"] / 1000 if snap["now"] > 1e11 else snap["now"]
+            end = now
             for a in snap.get("aircraft") or snap.get("ac") or []:
                 if _airborne(a):
-                    tracks[a["hex"]].append((now - a.get("seen_pos", 0), a))
+                    tracks[a["hex"]].setdefault(round(now - a.get("seen_pos", 0), 1), a)
         stats: dict[str, list] = defaultdict(lambda: [0, []])
-        for points in tracks.values():
-            points.sort(key=lambda p: p[0])
+        for by_time in tracks.values():
+            points = sorted(by_time.items(), key=lambda p: p[0])
             entries, last_in = [], -1e12
             for t, a in points:
                 if self.in_zone(a):
@@ -88,9 +93,12 @@ class ArrivalModel:
                 if self.in_zone(a) or a["alt_baro"] > MAX_ALT_FT or a.get("track") is None:
                     continue
                 nxt = next((e for e in entries if e > t), None)
+                hit = nxt is not None and nxt - t <= HORIZON_S
+                if not hit and end is not None and end - t < HORIZON_S:
+                    continue  # the data ends before we'd know whether it came overhead
                 s = stats[_key(a["lat"], a["lon"], a["track"], a["alt_baro"])]
                 s[0] += 1
-                if nxt is not None and nxt - t <= HORIZON_S:
+                if hit:
                     s[1].append(nxt - t)
         self.cells = {k: (n, len(etas), statistics.median(etas) if etas else 0.0)
                       for k, (n, etas) in stats.items()}

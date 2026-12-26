@@ -64,8 +64,11 @@ If `get_throttled` isn't `0x0`, sort out power first. Otherwise you'll end up ch
 From your Mac, in the repo root:
 
 ```bash
-rsync -a --exclude .venv --exclude data --exclude .git --exclude recordings ./ <hostname>:plane-ticker/
+rsync -a --exclude .venv --exclude data --exclude .git --exclude recordings \
+  --exclude CLAUDE.local.md --exclude firmware --exclude .cache ./ <hostname>:plane-ticker/
 ```
+
+That brings your `.env` along, on purpose. It leaves out what the Pi doesn't need, including private notes and `firmware/` (its `secrets.yaml` holds the display's WiFi and OTA passwords).
 
 Plug in the Pro Stick only **after** the reboot below, on a **black USB 2 port**, on the USB extension.
 

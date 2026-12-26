@@ -51,7 +51,7 @@ MLAT (multilateration) locates aircraft that don't broadcast their own position,
 |---|---|
 | `GET /ticker.png?profile=lcd_7in` | The display image for a profile (also `/ticker.jpg`), with an ETag |
 | `GET /overhead.json?profile=…` | The same scene as JSON: the overhead list, UP NEXT, any special aircraft |
-| `GET /healthz` | `200` when the last good snapshot is under 60 s old, otherwise `503` |
+| `GET /healthz` | `200` when the latest snapshot, by its own timestamp, is under 60 s old, otherwise `503` |
 | `GET /` | A browser preview that refreshes every 10 s, with links to every profile |
 
 ### The loop
@@ -65,12 +65,14 @@ A background thread polls `http://ultrafeeder/data/aircraft.json` every 5 s (`PO
 5. **UP NEXT** (`predict.py`): see below.
 6. **Scene**: the result is one immutable `Scene` that every profile renders from.
 
+A reply that isn't an aircraft list, or is no newer than the last snapshot, is skipped. So if readsb stops and ultrafeeder keeps serving its last `aircraft.json`, the scene ages: after 60 s, `/healthz` returns `503` and the image's footer reads "No new plane data since 9:42" in place of the day's count.
+
 ### Routes
 
 Route databases look routes up by callsign and are often stale. So the renderer asks two sources and then checks the answer against where the plane actually is:
 
 - **adsb.im** first (`POST http://adsb.im/api/0/routeset`, the API tar1090 uses). Lookups are queued and sent from a worker thread in batches of up to 100 callsigns, at most one batch every 30 s, with backoff on errors, so rendering never waits on the network. Answers are cached for 6 h, misses for 1 h. Requests carry the plane's position and a contact address in the User-Agent (`ADSBIM_CONTACT`, from `.env`). An answer marked `plausible: false` counts as no route.
-- **adsbdb** (`/v0/callsign/{callsign}`) only when adsb.im has no route, never while an adsb.im lookup is still pending.
+- **adsbdb** (`/v0/callsign/{callsign}`) only when adsb.im has no route, never while an adsb.im lookup is still pending, unless adsb.im's requests are failing. It's asked from its own worker thread, so a slow answer never holds up the poll.
 - **The position check** (`routes.check`): a route the plane is nowhere near is dropped. A plane descending near the home airport (`HOME_AIRPORT`) becomes "? → Seattle", whatever the database says. Every route shown is then localized (`ticker.region`): the home airport takes its configured city name, and `OTHER_AIRPORTS` show by code only, so Boeing Field reads "BFI" rather than a second "Seattle". In the first live comparison, adsbdb disagreed with adsb.im on 5 of 6 SEA arrivals, and adsb.im had them right.
 
 Both caches are SQLite files in `data/renderer/` (`routes.sqlite`, `adsbdb.sqlite`).
@@ -130,8 +132,8 @@ The renderer keeps its working set in memory. At startup it reloads the last 36 
 
 The Pi has no route to the NAS and never depends on it. Instead the devbox pulls:
 
-1. **03:00:** the renderer writes a consistent copy of `ticker.sqlite` to `data/renderer-backup/`, using SQLite's backup API and then an atomic rename. If it was down at 03:00, it writes one as soon as it's running again.
-2. **03:40:** a systemd timer on the devbox runs `scripts/pull-to-nas.sh`. It rsyncs the dated heatmap folders, the graphs1090 RRDs, and the backup copy over SSH. The Pi's `authorized_keys` limits that key to `rrsync -ro` of `data/` from the devbox's address only.
+1. **03:00:** the renderer writes a consistent copy of `ticker.sqlite` to `data/renderer-backup/`, using SQLite's backup API and then an atomic rename. If it was down at 03:00, it writes one about a minute after it's running again.
+2. **03:40:** a systemd timer on the devbox runs `scripts/pull-to-nas.sh`. It rsyncs the dated heatmap folders, the graphs1090 RRDs, and the backup copy over SSH. The Pi's `authorized_keys` limits that key to `rrsync -ro` of `data/` from the devbox's address only. If the history copy is missing, more than 26 h old, or fails SQLite's `quick_check`, the run still copies everything to the NAS and then exits with an error, so the timer's status shows it.
 3. **Then:** the same script copies the mirror to the NAS with rclone's userspace SMB client. The devbox is an unprivileged LXC container, which can't mount CIFS.
 
 A failed night loses nothing: the next run copies whatever's missing. SQLite never runs over a network share, and the live database file is never copied. To restore the history, stop the renderer and copy the backup back to `data/renderer/ticker.sqlite`.

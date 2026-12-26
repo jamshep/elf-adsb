@@ -90,7 +90,7 @@ A few things stay Seattle-flavored without being tied to it: the kid-friendly ai
 | `:8080/` | tar1090 live map. Also `/graphs1090`, and the raw feed at `/data/aircraft.json` |
 | `:8090/ticker.png?profile=lcd_7in` | A display image (also `.jpg`). Profiles are in `renderer/profiles.toml`: `lcd_7in`, `lcd_wide`, `lcd`, `inkplate` |
 | `:8090/overhead.json?profile=…` | The same scene as JSON: overhead list, UP NEXT, special aircraft |
-| `:8090/healthz` | `200` while the last snapshot is under 60 s old, otherwise `503` |
+| `:8090/healthz` | `200` while the latest snapshot, by its own timestamp, is under 60 s old, otherwise `503` |
 | `:8090/` | Browser preview, refreshes every 10 s |
 
 ## Developing the renderer
