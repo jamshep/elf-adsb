@@ -1,7 +1,7 @@
 """Rolling "last N seen" overhead list and daily stats.
 
-Keep a recent window in memory and flush to SQLite every few minutes (not yet:
-the prototype is memory-only).
+The tracker keeps a recent window in memory; ticker.live flushes its passes to
+SQLite (ticker.store) every few minutes and reloads them at startup.
 
 A pass is one airframe under one callsign inside the overhead zone. Airframes
 switch to their next flight number on the ground, so the key is hex + callsign.

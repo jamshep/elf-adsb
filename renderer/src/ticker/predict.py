@@ -14,8 +14,8 @@ stop predicting once the model has seen it (train on both flows).
 For traffic the model hasn't seen (a helicopter heading straight for us), a
 straight-line closest-approach check fills in.
 
-In production the renderer can retrain from its own history every night; the
-prototype trains on recordings.
+The live renderer trains it on the station's own heatmaps and retrains about
+daily (ticker.app._train); ticker.preview trains on recordings.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from ticker.feed import distance_nm
+from ticker.feed import distance_nm, project, snapshot_time
 
 KM_PER_NM = 1.852
 CELL_LAT, CELL_LON = 0.01, 0.015  # ~1.1 km each way near 47 N (a bit narrower east-west farther north)
@@ -75,8 +75,7 @@ class ArrivalModel:
         tracks: dict[str, dict[float, dict]] = defaultdict(dict)
         end = None
         for snap in snapshots:
-            now = snap["now"] / 1000 if snap["now"] > 1e11 else snap["now"]
-            end = now
+            now = end = snapshot_time(snap)
             for a in snap.get("aircraft") or snap.get("ac") or []:
                 if _airborne(a):
                     tracks[a["hex"]].setdefault(round(now - a.get("seen_pos", 0), 1), a)
@@ -147,9 +146,7 @@ class ArrivalModel:
         gs = a.get("gs")
         if not gs:
             return None
-        k = math.cos(math.radians(self.lat))
-        x = (a["lon"] - self.lon) * 60 * k  # nm east of the station
-        y = (a["lat"] - self.lat) * 60  # nm north
+        x, y = project((self.lat, self.lon), a["lat"], a["lon"])  # nm east, north of the station
         tr = math.radians(a["track"])
         vx, vy = gs * math.sin(tr) / 3600, gs * math.cos(tr) / 3600  # nm/s
         r = self.radius_km / KM_PER_NM
@@ -197,7 +194,7 @@ class UpNext:
         self._hits: dict[str, int] = {}
 
     def update(self, snapshot: dict, exclude: set[str] = frozenset()) -> list[Upcoming]:
-        now = snapshot["now"] / 1000 if snapshot["now"] > 1e11 else snapshot["now"]
+        now = snapshot_time(snapshot)
         seen = {a["hex"]: a for a in snapshot.get("aircraft") or snapshot.get("ac") or []}
         fresh = {u.hex: u for u in self.model.upcoming(snapshot, exclude)}
         for h, u in fresh.items():

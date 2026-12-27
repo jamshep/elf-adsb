@@ -41,7 +41,10 @@ def client(live):
 
 
 def snapshot():
-    return json.loads(FIXTURE.read_text())
+    """The fixture as if just polled: a snapshot from the past would draw as stale."""
+    import time
+
+    return dict(json.loads(FIXTURE.read_text()), now=time.time())
 
 
 def test_no_data_yet(client):
@@ -134,6 +137,40 @@ def test_old_snapshot_is_unhealthy_and_says_so(client, live):
     snap["now"] = time.time()
     live.ingest(snap)
     assert live.image("lcd_7in").body != stale  # the stale footer is gone
+
+
+def test_stale_frame_drops_live_claims_and_keeps_counting(live, monkeypatch):
+    import ticker.live
+    from ticker.predict import ArrivalModel
+
+    live.set_model(ArrivalModel(*STATION))
+    inbound = {"hex": "c0ffee", "flight": "ASA9 ", "lat": STATION[0] + 0.09, "lon": STATION[1],
+               "track": 180, "gs": 180, "alt_baro": 4000, "baro_rate": 0, "seen_pos": 0}
+    t0 = 1793500000.0
+    for t in (0, 5):
+        scene = live.ingest(dict(snapshot(), now=t0 + t, aircraft=snapshot()["aircraft"] + [inbound]))
+    assert scene.upcoming[(5, 10000)] and scene.rows[(5, 10000)][0].seen_ago_s < 20
+    drawn = []
+    monkeypatch.setattr(ticker.live, "render", lambda *a: drawn.append(a) or Image.new("RGB", (8, 8)))
+    clock = [t0 + 5]
+    monkeypatch.setattr(ticker.live.time, "time", lambda: clock[0])
+
+    live.image("lcd_7in")  # fresh: everything as ingested
+    rows, _, _, footer, upcoming, *_ = drawn[-1]
+    assert upcoming and rows[0].seen_ago_s < 20 and "today" in footer
+
+    clock[0] = t0 + 5 + 12 * 60  # the feed stopped 12 minutes ago
+    live.image("lcd_7in")
+    rows, _, _, footer, upcoming, special, _ = drawn[-1]
+    assert footer.startswith("No new plane data since")
+    assert upcoming == [] and special is None  # no ETAs or LOOK UP! for planes long gone
+    assert rows[0].seen_ago_s >= 12 * 60  # "12 min ago", not RIGHT NOW
+
+    live.image("lcd_7in")  # same minute: cached
+    assert len(drawn) == 2
+    clock[0] += 60
+    live.image("lcd_7in")  # a minute later: redrawn, so the "ago" keeps counting
+    assert len(drawn) == 3 and drawn[-1][0][0].seen_ago_s >= 13 * 60
 
 
 def test_poller_skips_unchanged_and_malformed_snapshots(live, monkeypatch):

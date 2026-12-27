@@ -22,6 +22,7 @@ from functools import cache
 from PIL import Image, ImageDraw
 
 from ticker import region
+from ticker.feed import project
 from ticker.render import RENDERER_DIR, REGULAR, _font
 
 log = logging.getLogger(__name__)
@@ -72,11 +73,6 @@ def _covers(name: str, center: tuple[float, float]) -> bool:
 def covers(center: tuple[float, float]) -> bool:
     """Whether the basemap reaches the map's edges around this center."""
     return _covers(region.current().basemap, tuple(center))
-
-
-def project(center: tuple[float, float], lat: float, lon: float) -> tuple[float, float]:
-    lat0, lon0 = center
-    return (lon - lon0) * math.cos(math.radians(lat0)) * 60, (lat - lat0) * 60
 
 
 # What people here call them.

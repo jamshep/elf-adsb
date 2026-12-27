@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import csv
 import gzip
-import math
 import struct
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+
+from ticker.feed import bearing_deg
 
 TIMESTAMP = 0xE7F7C9D
 INDEX_RECORDS = 120
@@ -92,7 +93,7 @@ def snapshots(paths: Iterable[Path], step_s: float = 15, max_age_s: float = 60,
             _, t, h, lat, lon, alt, gs = rec
             prev = last.get(h)
             if prev and 0 < t - prev[0] <= 120:
-                track = _bearing(prev[1], prev[2], lat, lon) if (lat, lon) != prev[1:3] else None
+                track = bearing_deg(prev[1], prev[2], lat, lon) if (lat, lon) != prev[1:3] else None
                 rate = ((alt - prev[3]) / (t - prev[0]) * 60
                         if isinstance(alt, int) and isinstance(prev[3], int) else None)
                 old_track = derived.get(h, (None, None))[0]
@@ -122,11 +123,3 @@ def _snapshot(now, last, derived, callsign, max_age_s, db) -> dict:
             a.update({k: v for k, v in db[h].items() if v is not None})
         aircraft.append(a)
     return {"now": now, "aircraft": aircraft}
-
-
-def _bearing(lat1, lon1, lat2, lon2) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dl = math.radians(lon2 - lon1)
-    y = math.sin(dl) * math.cos(p2)
-    x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
-    return math.degrees(math.atan2(y, x)) % 360

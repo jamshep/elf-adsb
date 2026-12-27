@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_BASEMAP = "puget_sound"
+DOTENV = Path(__file__).parents[3] / ".env"  # the repo's .env, for runs outside compose
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +78,7 @@ def from_env(env: dict[str, str]) -> Region:
     return Region(home, others, tuple(labels.items()), env.get("BASEMAP", "").strip() or DEFAULT_BASEMAP)
 
 
-def settings(dotenv: Path) -> dict[str, str]:
+def settings(dotenv: Path = DOTENV) -> dict[str, str]:
     """The environment, plus anything in .env it doesn't set (the environment wins)."""
     env = dict(os.environ)
     if dotenv.exists():
@@ -89,6 +90,11 @@ def settings(dotenv: Path) -> dict[str, str]:
             v = v.split(" #", 1)[0].strip()  # trailing comments
             env.setdefault(k.strip(), v.strip("'\""))
     return env
+
+
+def station(env: dict[str, str]) -> tuple[float, float]:
+    """The receiver's (lat, lon), from FEEDER_LAT and FEEDER_LONG."""
+    return float(env["FEEDER_LAT"]), float(env["FEEDER_LONG"])
 
 
 _current = Region()

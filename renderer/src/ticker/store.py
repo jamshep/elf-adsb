@@ -40,18 +40,12 @@ CREATE TABLE IF NOT EXISTS passes (
     PRIMARY KEY (zone, hex, flight, first_t)
 );
 CREATE INDEX IF NOT EXISTS passes_last_t ON passes (last_t);
-CREATE TABLE IF NOT EXISTS boeing_near (  -- before 2026-12-06; copied into spotted
-    hex TEXT NOT NULL,
-    first_t REAL NOT NULL,
-    PRIMARY KEY (hex, first_t)
-);
 CREATE TABLE IF NOT EXISTS spotted (
     kind TEXT NOT NULL,          -- events.SpotWatch.KIND: "boeing", "chinook"
     hex TEXT NOT NULL,
     first_t REAL NOT NULL,       -- first time within that watch's NEAR_NM
     PRIMARY KEY (kind, hex, first_t)
 );
-INSERT OR IGNORE INTO spotted SELECT 'boeing', hex, first_t FROM boeing_near;
 """
 
 
