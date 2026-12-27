@@ -126,8 +126,10 @@ pull renderer-backup renderer
 
 # The renderer writes that copy just after 03:00, so one older than 26 h means
 # today's never came (renderer down, BACKUP_DIR unset, a full card...). Push
-# what there is anyway, then fail, so the timer's status shows it.
+# what there is anyway, then fail, so the timer's status shows it. A copy that
+# fails quick_check isn't pushed: it would replace the good one on the NAS.
 problems=()
+skip_renderer=
 copy=$MIRROR/renderer/ticker.sqlite
 if [[ ! -f $copy ]]; then
   problems+=("no renderer history copy at $copy")
@@ -136,7 +138,10 @@ else
   (( age_h < 26 )) || problems+=("renderer history copy is ${age_h} h old: today's wasn't written")
   if command -v sqlite3 >/dev/null; then
     check=$(sqlite3 -readonly "$copy" 'PRAGMA quick_check' 2>&1 || true)
-    [[ $check == ok ]] || problems+=("renderer history copy fails quick_check: $check")
+    if [[ $check != ok ]]; then
+      problems+=("renderer history copy fails quick_check, so it wasn't pushed: $check")
+      skip_renderer=1
+    fi
   fi
 fi
 
@@ -153,6 +158,7 @@ export RCLONE_CONFIG_NAS_PASS
 unset nas_pass
 
 for dir in globe_history graphs1090 renderer; do
+  [[ $dir == renderer && -n $skip_renderer ]] && continue
   if [[ -d $MIRROR/$dir ]]; then
     echo "==> $MIRROR/$dir -> $NAS_SMB_SHARE/$dir"
     rclone copy "$MIRROR/$dir" "nas:$nas_share/$dir" --config /dev/null \

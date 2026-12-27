@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 from ticker import region
 from ticker.dashboard import BOEING_TURN_S, UP_NEXT_ROWS, BoeingView, boeing_view
 from ticker.events import BoeingWatch
-from ticker.feed import iter_positions
+from ticker.feed import iter_positions, snapshot_time
 from ticker.live import TRAIL_S
 from ticker.heatmap import day_files, load_db
 from ticker.heatmap import snapshots as heatmap_snapshots
@@ -52,7 +52,7 @@ def main() -> None:
     ap.add_argument("--map", choices=MAP_PLANES, help="dashboard map: all planes or one (default: the profile's)")
     args = ap.parse_args()
 
-    region.use(EXAMPLE_REGION if args.synthetic else region.from_env(settings()))
+    region.use(EXAMPLE_REGION if args.synthetic else region.from_env(region.settings()))
     profiles = load_profiles(map_planes=args.map)
     names = args.profile or list(profiles)
     types = RENDERER_DIR.parent / "recordings/tar1090/icao_aircraft_types2.js"
@@ -91,13 +91,13 @@ def main() -> None:
         if not args.recordings:
             ap.error("give a recording, --heatmap DAY, or --synthetic")
         first = next(_jsonl([sorted(args.recordings)[0]]))
-        t0 = first["now"] / 1000 if first["now"] > 1e11 else first["now"]
+        t0 = snapshot_time(first)
         stop = _stop_at(dt.datetime.fromtimestamp(t0, TZ).date(), args.at) if args.at else None
         now, rows, footer, upcoming, boeing = replay(_jsonl(sorted(args.recordings)), stop,
                                                      not args.no_routes, n, args.recordings)
         scenes = {now.strftime("%Y%m%d_%H%M"): (rows, footer, upcoming, boeing)}
 
-    map_at = SYNTHETIC_STATION if args.synthetic else station()
+    map_at = SYNTHETIC_STATION if args.synthetic else region.station(region.settings())
     for scene, (rows, footer, upcoming, boeing) in scenes.items():
         for name in names:
             path = args.out / f"{scene}_{name}.png"
@@ -119,7 +119,7 @@ def _jsonl(paths):
 
 
 def replay(snaps, stop: float | None, routes: bool, n: int, exclude_from_training: list[Path]):
-    lat, lon = station()
+    lat, lon = region.station(region.settings())
     tracker = OverheadTracker(lat, lon)
     up_next = UpNext(arrival_model(exclude_from_training, lat, lon))
     watch = BoeingWatch(lat, lon)
@@ -127,7 +127,7 @@ def replay(snaps, stop: float | None, routes: bool, n: int, exclude_from_trainin
     now_t = None
     paths: dict[str, list[tuple[float, float, float]]] = {}  # hex -> (t, lat, lon), as live.py keeps
     for snap in snaps:
-        t = snap["now"] / 1000 if snap["now"] > 1e11 else snap["now"]
+        t = snapshot_time(snap)
         if stop is not None and t > stop:
             break
         for pos in iter_positions(snap):
@@ -202,16 +202,6 @@ def arrival_model(replayed: list[Path], lat: float, lon: float) -> ArrivalModel:
     cache.parent.mkdir(exist_ok=True)
     model.save(cache)
     return model
-
-
-def settings() -> dict[str, str]:
-    """The environment, plus the repo's .env for anything it doesn't set."""
-    return region.settings(RENDERER_DIR.parent / ".env")
-
-
-def station() -> tuple[float, float]:
-    env = settings()
-    return float(env["FEEDER_LAT"]), float(env["FEEDER_LONG"])
 
 
 SYNTHETIC_STATION = (47.60, -122.30)  # public downtown coordinates, not the station

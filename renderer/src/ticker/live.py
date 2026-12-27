@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from ticker.dashboard import SPOT_STYLES, UP_NEXT_ROWS, BoeingView, boeing_view
 from ticker.events import BoeingWatch, ChinookWatch
-from ticker.feed import iter_positions
+from ticker.feed import iter_positions, snapshot_time
 from ticker.names import describe
 from ticker.predict import ArrivalModel, UpNext
 from ticker.render import Profile, TickerRow, render
@@ -90,8 +90,7 @@ class Live:
         self.up_next: dict[Zone, UpNext] = {}
         self.max_rows = max(p.rows for p in profiles.values())
         self.scene: Scene | None = None
-        self.last_ingest: float | None = None  # wall clock of the last ingest
-        self._images: dict[tuple[str, ImageFormat], tuple[tuple[int, bool], Image]] = {}
+        self._images: dict[tuple[str, ImageFormat], tuple[tuple[int, int], Image]] = {}
         self._render_lock = threading.Lock()
         self._paths: dict[str, deque[tuple[float, float, float]]] = {}  # hex -> (t, lat, lon)
         self.store = store
@@ -134,9 +133,7 @@ class Live:
         self.up_next[(model.radius_km, model.ceiling_ft)] = UpNext(model)
 
     def ingest(self, snapshot: dict) -> Scene:
-        now = float(snapshot["now"])
-        if now > 1e11:  # milliseconds (adsb.lol)
-            now /= 1000
+        now = snapshot_time(snapshot)
         midnight = dt.datetime.fromtimestamp(now, self.tz).replace(
             hour=0, minute=0, second=0, microsecond=0).timestamp()
 
@@ -177,7 +174,6 @@ class Live:
 
         seq = self.scene.seq + 1 if self.scene else 1
         self.scene = Scene(seq, now, rows, footers, upcoming, special)
-        self.last_ingest = time.time()
         if self.store:
             if self._flushed_at is None:
                 self._flushed_at = now - FLUSH_S + 60  # first flush a minute after startup
@@ -195,25 +191,31 @@ class Live:
     def image(self, profile_name: str, fmt: ImageFormat = "png") -> Image | None:
         """The profile's image for the current scene, or None before the first snapshot.
 
-        When the feed has stalled (the scene is more than STALE_S old), the same
-        scene is drawn with a footer that says so, instead of passing off old
-        planes as current.
+        When the feed has stalled (the scene is more than STALE_S old), the
+        footer says so, the rows age with the wall clock, and UP NEXT and the
+        Boeing/Chinook card are left out: they'd be guesses about planes long gone.
+        It's redrawn once a minute while stale, so "12 min ago" keeps counting.
         """
         scene, profile = self.scene, self.profiles[profile_name]
         if scene is None:
             return None
         key = (profile_name, fmt)
-        stale = self.snapshot_age() > STALE_S
+        age = self.snapshot_age()
+        stale = age > STALE_S
+        version = (scene.seq, int(age // 60) if stale else -1)
         with self._render_lock:  # one render per profile per scene, however many displays ask
             cached = self._images.get(key)
-            if cached and cached[0] == (scene.seq, stale):
+            if cached and cached[0] == version:
                 return cached[1]
             z = zone(profile)
             now = dt.datetime.fromtimestamp(scene.now, self.tz)
-            footer = (f"No new plane data since {now.hour % 12 or 12}:{now.minute:02d}"
-                      if stale else scene.footers[z])
-            img = render(scene.rows[z][: profile.rows], now, profile, footer,
-                         scene.upcoming.get(z, []), scene.special, self.station)
+            rows, upcoming, special = scene.rows[z][: profile.rows], scene.upcoming.get(z, []), scene.special
+            footer = scene.footers[z]
+            if stale:
+                footer = f"No new plane data since {now.hour % 12 or 12}:{now.minute:02d}"
+                rows = [replace(r, seen_ago_s=r.seen_ago_s + age) for r in rows]
+                upcoming, special = [], None
+            img = render(rows, now, profile, footer, upcoming, special, self.station)
             buf = io.BytesIO()
             if fmt == "jpeg":
                 img.convert("RGB").save(buf, format="JPEG", quality=90)
@@ -223,7 +225,7 @@ class Live:
             # Same bytes, same ETag: a display that sends If-None-Match gets a 304
             # while nothing visible has changed.
             out = Image(body, f'"{hashlib.sha1(body).hexdigest()[:16]}"', f"image/{fmt}")
-            self._images[key] = ((scene.seq, stale), out)
+            self._images[key] = (version, out)
             return out
 
     def overhead(self, profile_name: str) -> tuple[list[TickerRow], list[TickerRow]]:

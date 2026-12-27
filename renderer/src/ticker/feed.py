@@ -30,11 +30,15 @@ class Position:
     on_ground: bool
 
 
+def snapshot_time(snapshot: dict) -> float:
+    """The snapshot's "now" in unix seconds (adsb.lol sends milliseconds)."""
+    now = float(snapshot["now"])
+    return now / 1000 if now > 1e11 else now
+
+
 def iter_positions(snapshot: dict) -> Iterator[Position]:
     """Yield one Position per aircraft that has a lat/lon."""
-    now = float(snapshot["now"])
-    if now > 1e11:  # milliseconds (adsb.lol)
-        now /= 1000
+    now = snapshot_time(snapshot)
     for a in snapshot.get("aircraft") or snapshot.get("ac") or []:
         if "lat" not in a or "lon" not in a:
             continue
@@ -56,6 +60,12 @@ def distance_nm(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dp, dl = p2 - p1, math.radians(lon2 - lon1)
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * EARTH_RADIUS_NM * math.asin(math.sqrt(h))
+
+
+def project(center: tuple[float, float], lat: float, lon: float) -> tuple[float, float]:
+    """(nm east, nm north) of center: flat, which is close enough within a map's few miles."""
+    lat0, lon0 = center
+    return (lon - lon0) * math.cos(math.radians(lat0)) * 60, (lat - lat0) * 60
 
 
 def bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

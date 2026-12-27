@@ -19,7 +19,7 @@ A miss is HTTP 404 with {"response": "unknown callsign"}. Cache misses too:
 private GA flights have no route and will never get one. Network errors are
 not cached, so the next lookup retries.
 
-Prototype scope: routes only. Type/registration come from aircraft.json.
+Routes only: type and registration come from aircraft.json (tar1090's database).
 
 adsb.im (AdsbIm), the route API tar1090 uses, checked 2026-12-05:
   POST http://adsb.im/api/0/routeset  {"planes": [{"callsign", "lat", "lng"}, ...]}

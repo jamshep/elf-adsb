@@ -81,7 +81,10 @@ def test_live_shows_the_chinook_card_and_counts_it(tmp_path, monkeypatch):
     st = Store(tmp_path / "t.sqlite")
     live = Live(*closest_point(s), PROFILES, TZ, store=st)
     kinds, overhead_png = set(), None
+    import ticker.live
+
     for snap in s:
+        monkeypatch.setattr(ticker.live.time, "time", lambda t=snap["now"]: t)  # each frame drawn live
         scene = live.ingest(snap)
         if scene.special:
             kinds.add(scene.special.kind)
@@ -91,8 +94,6 @@ def test_live_shows_the_chinook_card_and_counts_it(tmp_path, monkeypatch):
     assert scene.footers[(5, 10000)].endswith("· 1 Chinook")
     assert Image.open(io.BytesIO(overhead_png)).size == (800, 480)
     # The count survives a restart.
-    import ticker.live
-
     live.flush()
     t = s[-1]["now"] + 30
     monkeypatch.setattr(ticker.live.time, "time", lambda: t)

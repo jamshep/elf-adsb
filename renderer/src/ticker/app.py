@@ -9,8 +9,7 @@ Environment:
   AIRCRAFT_URL   default http://ultrafeeder/data/aircraft.json (inside compose).
                  From the Mac: http://<hostname>:8080/data/aircraft.json
   POLL_S         default 5
-  FEEDER_LAT, FEEDER_LONG, FEEDER_TZ   the station; read from the repo's .env
-                 when not set
+  FEEDER_LAT, FEEDER_LONG, FEEDER_TZ   the station
   HOME_AIRPORT, OTHER_AIRPORTS, AIRPORT_MAP_LABELS, BASEMAP   your region:
                  airports and the map; see ticker/region.py
   CACHE_DIR      adsbdb.sqlite, ticker.sqlite (pass history) and the UP NEXT
@@ -23,6 +22,9 @@ Environment:
   GLOBE_HISTORY  readsb's globe_history directory; UP NEXT trains on its
                  heatmaps (unset: no UP NEXT)
   TRAIN_DAYS     default 14
+
+Each one comes from the environment, or the repo's .env when the environment
+doesn't set it (running outside compose).
 """
 
 from __future__ import annotations
@@ -42,6 +44,9 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
+from ticker import region
+from ticker.enrich import USER_AGENT
+from ticker.feed import snapshot_time
 from ticker.live import STALE_S, ImageFormat, Live
 from ticker.render import RENDERER_DIR, load_profiles
 from ticker.store import Store
@@ -50,28 +55,28 @@ log = logging.getLogger("ticker")
 
 DEFAULT_PROFILE = "lcd_7in"
 RETRAIN_S = 20 * 3600  # UP NEXT models retrain about daily
-USER_AGENT = "plane-ticker/0.1 (hobby ADS-B kids' display)"
 
 
 def create_app(live: Live | None = None, poll: bool = True) -> FastAPI:
     """Build the app. Tests pass their own Live and poll=False."""
+    env = region.settings()
     if live is None:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per poll otherwise
-        live = _live_from_env()
+        live = _live_from_env(env)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         stop = threading.Event()
         if poll:
-            url = os.environ.get("AIRCRAFT_URL", "http://ultrafeeder/data/aircraft.json")
-            every = float(os.environ.get("POLL_S", "5"))
+            url = env.get("AIRCRAFT_URL") or "http://ultrafeeder/data/aircraft.json"
+            every = float(env.get("POLL_S") or 5)
             threading.Thread(target=_poll, args=(live, url, every, stop),
                              name="poller", daemon=True).start()
-            history = os.environ.get("GLOBE_HISTORY")
+            history = env.get("GLOBE_HISTORY")
             if history:
-                days = int(os.environ.get("TRAIN_DAYS", "14"))
-                threading.Thread(target=_train, args=(live, Path(history), days, _cache_dir(), stop),
+                days = int(env.get("TRAIN_DAYS") or 14)
+                threading.Thread(target=_train, args=(live, Path(history), days, _cache_dir(env), stop),
                                  name="trainer", daemon=True).start()
         yield
         stop.set()
@@ -140,32 +145,29 @@ def create_app(live: Live | None = None, poll: bool = True) -> FastAPI:
     return app
 
 
-def _live_from_env() -> Live:
-    from ticker import region
-    from ticker.preview import settings, station
-
-    env = settings()  # the environment, then the repo's .env (when run outside compose)
+def _live_from_env(env: dict[str, str]) -> Live:
     region.use(region.from_env(env))
-    lat, lon = station()
+    lat, lon = region.station(env)
+    cache = _cache_dir(env)
     routes = None
-    mode = os.environ.get("ROUTES", "on")
+    mode = env.get("ROUTES") or "on"
     if mode != "off":
         from ticker.enrich import AdsbIm, Adsbdb, RouteChain
 
         # check_same_thread is off: it's opened here and used from RouteChain's worker
-        adsbdb = Adsbdb(_cache_dir() / "adsbdb.sqlite", check_same_thread=False)
+        adsbdb = Adsbdb(cache / "adsbdb.sqlite", check_same_thread=False)
         adsbim = None if mode == "adsbdb" else AdsbIm(
-            _cache_dir() / "routes.sqlite", contact=os.environ.get("ADSBIM_CONTACT") or None)
+            cache / "routes.sqlite", contact=env.get("ADSBIM_CONTACT") or None)
         routes = RouteChain(adsbim, adsbdb, background=True)
     tz = ZoneInfo(env.get("FEEDER_TZ") or "America/Los_Angeles")
-    store = (Store(_cache_dir() / "ticker.sqlite", backup_dir=os.environ.get("BACKUP_DIR") or None)
-             if os.environ.get("HISTORY", "on") != "off" else None)
-    profiles = load_profiles(map_planes=os.environ.get("DASHBOARD_MAP") or None)
+    store = (Store(cache / "ticker.sqlite", backup_dir=env.get("BACKUP_DIR") or None)
+             if env.get("HISTORY") != "off" else None)
+    profiles = load_profiles(map_planes=env.get("DASHBOARD_MAP") or None)
     return Live(lat, lon, profiles, tz, routes, store)
 
 
-def _cache_dir() -> Path:
-    cache = Path(os.environ.get("CACHE_DIR", RENDERER_DIR / ".cache"))
+def _cache_dir(env: dict[str, str]) -> Path:
+    cache = Path(env.get("CACHE_DIR") or RENDERER_DIR / ".cache")
     cache.mkdir(parents=True, exist_ok=True)
     return cache
 
@@ -259,18 +261,13 @@ def _poll(live: Live, url: str, every: float, stop: threading.Event) -> None:
                 snapshot = r.json()
                 if not _looks_like_snapshot(snapshot):
                     raise ValueError("not an aircraft.json snapshot")
-                if live.scene is None or _snapshot_time(snapshot) > live.scene.now:
+                if live.scene is None or snapshot_time(snapshot) > live.scene.now:
                     live.ingest(snapshot)  # an unchanged (or older) snapshot is skipped
                 backoff = every
             except Exception as e:  # keep serving the last scene; /healthz goes red
                 log.warning("poll %s failed: %s", url, e)
                 backoff = min(backoff * 2, 60)
             stop.wait(backoff)
-
-
-def _snapshot_time(snapshot: dict) -> float:
-    now = float(snapshot["now"])
-    return now / 1000 if now > 1e11 else now  # adsb.lol sends milliseconds
 
 
 def _looks_like_snapshot(snapshot) -> bool:

@@ -24,7 +24,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from ticker.feed import Position, distance_nm, iter_positions
+from ticker.feed import Position, distance_nm, iter_positions, snapshot_time
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,8 +196,7 @@ class SpotWatch:
         self.near_today: dict[str, float] = {}  # hex -> start of its latest visit within NEAR_NM
 
     def update(self, snapshot: dict) -> None:
-        now = snapshot["now"] / 1000 if snapshot["now"] > 1e11 else snapshot["now"]
-        self.now = now
+        now = self.now = snapshot_time(snapshot)
         for a in snapshot.get("aircraft") or snapshot.get("ac") or []:
             if "lat" not in a or "lon" not in a or not self.matches(a):
                 continue
@@ -261,5 +260,3 @@ class ChinookWatch(SpotWatch):
     def matches(self, aircraft: dict) -> bool:
         return is_chinook(aircraft)
 
-
-BoeingFlight = SpotFlight  # the old name

@@ -615,13 +615,12 @@ def _look_up_card(img, d, b: BoeingView, box, s):
 
 def boeing_view(flight, station: tuple[float, float], now: float, today: int,
                 kind: str = "boeing") -> BoeingView:
-    """Build the card's view from an events.BoeingFlight."""
+    """Build the card's view from an events.SpotFlight."""
     from ticker.countries import country
+    from ticker.feed import project
     from ticker.names import describe
 
-    lat0, lon0 = station
-    k = math.cos(math.radians(lat0)) * 60
-    trail = tuple(((lon - lon0) * k, (lat - lat0) * 60) for _, lat, lon in flight.trail)
+    trail = tuple(project(station, lat, lon) for _, lat, lon in flight.trail)
     row = describe(flight.aircraft, station=station)
     return BoeingView(row, flight.callsign, country(flight.hex, row.reg), trail, now <= flight.overhead_until,
                       now - flight.first_seen, today, station, kind)

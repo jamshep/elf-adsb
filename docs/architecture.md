@@ -65,7 +65,7 @@ A background thread polls `http://ultrafeeder/data/aircraft.json` every 5 s (`PO
 5. **UP NEXT** (`predict.py`): see below.
 6. **Scene**: the result is one immutable `Scene` that every profile renders from.
 
-A reply that isn't an aircraft list, or is no newer than the last snapshot, is skipped. So if readsb stops and ultrafeeder keeps serving its last `aircraft.json`, the scene ages: after 60 s, `/healthz` returns `503` and the image's footer reads "No new plane data since 9:42" in place of the day's count.
+A reply that isn't an aircraft list, or is no newer than the last snapshot, is skipped. So if readsb stops and ultrafeeder keeps serving its last `aircraft.json`, the scene ages: after 60 s, `/healthz` returns `503` and the image's footer reads "No new plane data since 9:42" in place of the day's count. The planes on screen then age with the clock ("12 min ago", never "RIGHT NOW"), and UP NEXT and the Boeing or Chinook card are left out until data comes back.
 
 ### Routes
 
@@ -133,7 +133,7 @@ The renderer keeps its working set in memory. At startup it reloads the last 36 
 The Pi has no route to the NAS and never depends on it. Instead the devbox pulls:
 
 1. **03:00:** the renderer writes a consistent copy of `ticker.sqlite` to `data/renderer-backup/`, using SQLite's backup API and then an atomic rename. If it was down at 03:00, it writes one about a minute after it's running again.
-2. **03:40:** a systemd timer on the devbox runs `scripts/pull-to-nas.sh`. It rsyncs the dated heatmap folders, the graphs1090 RRDs, and the backup copy over SSH. The Pi's `authorized_keys` limits that key to `rrsync -ro` of `data/` from the devbox's address only. If the history copy is missing, more than 26 h old, or fails SQLite's `quick_check`, the run still copies everything to the NAS and then exits with an error, so the timer's status shows it.
+2. **03:40:** a systemd timer on the devbox runs `scripts/pull-to-nas.sh`. It rsyncs the dated heatmap folders, the graphs1090 RRDs, and the backup copy over SSH. The Pi's `authorized_keys` limits that key to `rrsync -ro` of `data/` from the devbox's address only. If the history copy is missing, more than 26 h old, or fails SQLite's `quick_check`, the run still copies the rest to the NAS and then exits with an error, so the timer's status shows it. A copy that fails `quick_check` isn't pushed, so it never replaces the good one on the NAS.
 3. **Then:** the same script copies the mirror to the NAS with rclone's userspace SMB client. The devbox is an unprivileged LXC container, which can't mount CIFS.
 
 A failed night loses nothing: the next run copies whatever's missing. SQLite never runs over a network share, and the live database file is never copied. To restore the history, stop the renderer and copy the backup back to `data/renderer/ticker.sqlite`.
