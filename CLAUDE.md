@@ -217,6 +217,7 @@ plane-ticker/
 │   ├── assets/            # fonts, flags, map
 │   └── tests/             # pytest; fixtures cut from real captures
 ├── firmware/crowpanel/    # ESPHome config for the 7" display (secrets.yaml gitignored)
+├── firmware/cyd/          # ESPHome config for a 2.8" Cheap Yellow Display (320x240, just for fun)
 ├── scripts/               # prepare-pi, deploy-renderer, pull-to-nas, bench-check, recorders, generators
 ├── recordings/            # raw captures (gitignored; cut fixtures from these)
 └── docs/                  # architecture, roadmap, bench test, the windy-night write-up, images
